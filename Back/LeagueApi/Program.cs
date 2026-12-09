@@ -1,0 +1,138 @@
+using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using LeagueApi.Auth;
+using LeagueApi.Data;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// ---------- Database ----------
+// SQLite file created by Database/SQLite/00_run_all.sql.
+builder.Services.AddDbContext<LeagueDbContext>(options =>
+    options.UseSqlite(BuildLeagueConnectionString(builder.Configuration, builder.Environment)));
+
+// ---------- Sign-in (ASP.NET Identity + cookie) ----------
+builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
+    .AddIdentityCookies();
+
+builder.Services.AddIdentityCore<IdentityUser>(options =>
+    {
+        // The email address is the user name. No confirmation emails are sent (private site, invite-only).
+        options.User.RequireUniqueEmail = true;
+        options.SignIn.RequireConfirmedAccount = false;
+
+        // Long passwords instead of character-class rules.
+        options.Password.RequiredLength = 10;
+        options.Password.RequireDigit = false;
+        options.Password.RequireLowercase = false;
+        options.Password.RequireUppercase = false;
+        options.Password.RequireNonAlphanumeric = false;
+
+        // Lock the account for 15 minutes after 5 wrong passwords in a row.
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+        options.Lockout.AllowedForNewUsers = true;
+    })
+    .AddRoles<IdentityRole>()
+    .AddEntityFrameworkStores<LeagueDbContext>()
+    .AddSignInManager();
+
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Cookie.Name = "league.auth";
+    options.Cookie.HttpOnly = true;                       // not readable from JavaScript
+    options.Cookie.SameSite = SameSiteMode.Strict;        // never sent by other sites (CSRF protection)
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    options.ExpireTimeSpan = TimeSpan.FromDays(30);
+    options.SlidingExpiration = true;
+
+    // This is an API: answer 401 / 403 instead of redirecting to a login page.
+    options.Events.OnRedirectToLogin = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return Task.CompletedTask;
+    };
+});
+
+// Keys that encrypt the sign-in cookie. Stored on disk so people stay signed in across API restarts.
+builder.Services.AddDataProtection()
+    .SetApplicationName("LeagueApi")
+    .PersistKeysToFileSystem(new DirectoryInfo(ResolvePath(
+        builder.Configuration["DataProtection:KeysPath"] ?? "App_Data/keys", builder.Environment)));
+
+// Private site: every endpoint needs a signed-in user unless it is marked [AllowAnonymous].
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+
+// Slow down password and invite-code guessing: 10 attempts per minute per IP address on sign-in and register.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(RateLimitPolicies.Auth, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+});
+
+// ---------- MVC ----------
+builder.Services.AddControllers()
+    // Send enums as text ("Active") instead of numbers.
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+// OpenAPI document at /openapi/v1.json in Development. https://aka.ms/aspnet/openapi
+builder.Services.AddOpenApi();
+
+var app = builder.Build();
+
+// ---------- Pipeline ----------
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi().AllowAnonymous();
+}
+else
+{
+    // In development the Vue dev server proxies /api to plain http, so only redirect to https outside development.
+    app.UseHttpsRedirection();
+}
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+
+app.MapControllers();
+
+// Admin role + first-run admin invite (see Auth/FirstRunSetup.cs).
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var registerPageUrl = app.Configuration["Site:RegisterPageUrl"] ?? "http://localhost:5173/register";
+    await FirstRunSetup.RunAsync(scope.ServiceProvider, registerPageUrl);
+}
+
+app.Run();
+
+// Reads ConnectionStrings:League and makes a relative file path relative to the project folder
+// (so it works no matter which folder the API is started from).
+static string BuildLeagueConnectionString(IConfiguration configuration, IHostEnvironment environment)
+{
+    var connectionString = configuration.GetConnectionString("League")
+        ?? throw new InvalidOperationException("Connection string 'League' is missing from appsettings.json.");
+
+    var csb = new SqliteConnectionStringBuilder(connectionString);
+    csb.DataSource = ResolvePath(csb.DataSource, environment);
+
+    // ReadWrite (not ReadWriteCreate): fail if the database file is missing instead of silently creating an empty one.
+    csb.Mode = SqliteOpenMode.ReadWrite;
+    csb.ForeignKeys = true;
+    return csb.ToString();
+}
+
+static string ResolvePath(string path, IHostEnvironment environment) =>
+    Path.IsPathRooted(path) ? path : Path.GetFullPath(Path.Combine(environment.ContentRootPath, path));

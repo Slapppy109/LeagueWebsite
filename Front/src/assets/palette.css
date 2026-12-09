@@ -1,0 +1,199 @@
+/*
+ * Warhammer League colour palette.
+ *
+ *   Rusting Anchor   #C05C1B   primary (buttons, focus, highlights)
+ *   Asphalt          #150D0B   text, header
+ *   Martian Colony   #E5770D   accent (active nav, badges)
+ *   Vulcan Mud       #8A7F79   neutrals (backgrounds, borders, muted text)
+ *   Melancholic Sea  #547791   secondary (links, info, "active" status)
+ *
+ * Each colour has a scale: 50–400 are lighter tints (mixed with white), 500 is the original colour,
+ * 600–900 are darker shades (mixed with Asphalt). Asphalt only has tints, as it is the darkest colour.
+ *
+ * Components should use the semantic tokens at the bottom (--bg, --text, --primary …) rather than the
+ * raw scales, so the look can be changed in one place.
+ *
+ * Night is a set of dark warm neutrals (Asphalt mixed with a little Vulcan Mud) for the dark theme's
+ * backgrounds, cards and borders.
+ *
+ * Themes: :root holds the light theme. [data-theme='dark'] on <html> switches every semantic token to its
+ * dark value (set by src/composables/useTheme.ts, and before first paint by a small script in index.html).
+ *
+ * Contrast (WCAG): white on Rusting Anchor 500 is 4.39:1, just under the 4.5:1 needed for normal-size text,
+ * so buttons use rust-600 (5.8:1). Vulcan Mud 500 on white is 3.89:1, so muted text uses mud-700 (6.5:1).
+ */
+
+:root {
+  /* ---- Rusting Anchor ---- */
+  --rust-50: #faf2ed;
+  --rust-100: #f5e5db;
+  --rust-200: #eac8b1;
+  --rust-300: #dca582;
+  --rust-400: #ce804d;
+  --rust-500: #c05c1b;
+  --rust-600: #a14e18;
+  --rust-700: #824015;
+  --rust-800: #623112;
+  --rust-900: #41220f;
+
+  /* ---- Asphalt ---- */
+  --asphalt-50: #ecebeb;
+  --asphalt-100: #dad8d8;
+  --asphalt-200: #afadac;
+  --asphalt-300: #7e7a79;
+  --asphalt-400: #484241;
+  --asphalt-500: #150d0b;
+
+  /* ---- Martian Colony ---- */
+  --martian-50: #fdf4ec;
+  --martian-100: #fbe9d8;
+  --martian-200: #f6d1ad;
+  --martian-300: #f1b47a;
+  --martian-400: #eb9542;
+  --martian-500: #e5770d;
+  --martian-600: #c0640d;
+  --martian-700: #9a510c;
+  --martian-800: #733d0c;
+  --martian-900: #4b290c;
+
+  /* ---- Vulcan Mud ---- */
+  --mud-50: #f6f5f4;
+  --mud-100: #ecebea;
+  --mud-200: #d7d3d1;
+  --mud-300: #bfb9b5;
+  --mud-400: #a49b96;
+  --mud-500: #8a7f79;
+  --mud-600: #756a65;
+  --mud-700: #605651;
+  --mud-800: #4a403c;
+  --mud-900: #332b28;
+
+  /* ---- Melancholic Sea ---- */
+  --sea-50: #f1f4f6;
+  --sea-100: #e4e9ed;
+  --sea-200: #c5d1da;
+  --sea-300: #a1b4c2;
+  --sea-400: #7a95a9;
+  --sea-500: #547791;
+  --sea-600: #496479;
+  --sea-700: #3d5161;
+  --sea-800: #313d47;
+  --sea-900: #25292e;
+
+  /* ---- Night (dark neutrals, Asphalt + Vulcan Mud) ---- */
+  --night-500: #463d39;
+  --night-600: #382f2c;
+  --night-700: #2a221f;
+  --night-800: #221a17;
+  --night-850: #1c1412;
+  --night-900: #150d0b; /* = Asphalt */
+
+  /* ================= Semantic tokens: light theme ================= */
+  color-scheme: light;
+
+  /* Page and surfaces */
+  --bg: var(--mud-50);
+  --surface: #ffffff;
+  --surface-sunken: var(--mud-100);
+  --border: var(--mud-200);
+  --border-strong: var(--mud-400);
+
+  /* Text */
+  --text: var(--asphalt-500);
+  --text-muted: var(--mud-700);
+  --text-on-dark: #ffffff;
+  --text-on-dark-muted: var(--mud-200);
+
+  /* Brand */
+  --primary: var(--rust-600); /* button background (white text, 5.8:1) */
+  --primary-hover: var(--rust-700);
+  --primary-accent: var(--rust-500); /* borders, underlines, icons */
+  --accent: var(--martian-500); /* on dark backgrounds or with Asphalt text */
+  --accent-soft: var(--martian-100);
+  --secondary: var(--sea-500);
+
+  /* Links and focus */
+  --link: var(--sea-600);
+  --link-hover: var(--sea-800);
+  --focus-ring: var(--martian-500);
+
+  /* Header */
+  --header-bg: var(--asphalt-500);
+  --header-text: var(--text-on-dark);
+  --header-link: var(--text-on-dark-muted);
+  --header-link-active: var(--accent);
+
+  /* Feedback */
+  --info-bg: var(--sea-50);
+  --info-border: var(--sea-500);
+  --info-text: var(--sea-800);
+  --error-bg: var(--rust-50);
+  --error-border: var(--rust-500);
+  --error-text: var(--rust-700);
+  --success-text: var(--sea-600);
+
+  /* Status pills */
+  --status-active-bg: var(--sea-100);
+  --status-active-text: var(--sea-700);
+  --status-used-bg: var(--martian-100);
+  --status-used-text: var(--martian-800);
+  --status-expired-bg: var(--mud-100);
+  --status-expired-text: var(--mud-700);
+}
+
+/* ================= Semantic tokens: dark theme =================
+ * Contrast on cards (--surface): text 16.6:1, muted text 9.3:1, links 8.5:1, field errors 8.4:1,
+ * button text 5.8:1 (unchanged), input borders 3.5:1.
+ */
+:root[data-theme='dark'] {
+  color-scheme: dark; /* dark scrollbars, date pickers, select menus */
+
+  /* Page and surfaces */
+  --bg: var(--night-900);
+  --surface: var(--night-800);
+  --surface-sunken: var(--night-700);
+  --border: var(--night-600);
+  --border-strong: var(--mud-600);
+
+  /* Text */
+  --text: var(--mud-50);
+  --text-muted: var(--mud-300);
+  --text-on-dark: #ffffff;
+  --text-on-dark-muted: var(--mud-200);
+
+  /* Brand */
+  --primary: var(--rust-600);
+  --primary-hover: var(--rust-700);
+  --primary-accent: var(--rust-500);
+  --accent: var(--martian-500);
+  --accent-soft: var(--martian-900);
+  --secondary: var(--sea-400);
+
+  /* Links and focus */
+  --link: var(--sea-300);
+  --link-hover: var(--sea-200);
+  --focus-ring: var(--martian-500);
+
+  /* Header (stays Asphalt, divided from the page by the Rusting Anchor line) */
+  --header-bg: var(--night-900);
+  --header-text: var(--text-on-dark);
+  --header-link: var(--text-on-dark-muted);
+  --header-link-active: var(--accent);
+
+  /* Feedback */
+  --info-bg: var(--sea-900);
+  --info-border: var(--sea-400);
+  --info-text: var(--sea-100);
+  --error-bg: var(--rust-900);
+  --error-border: var(--rust-500);
+  --error-text: var(--rust-200);
+  --success-text: var(--sea-300);
+
+  /* Status pills */
+  --status-active-bg: var(--sea-800);
+  --status-active-text: var(--sea-100);
+  --status-used-bg: var(--martian-900);
+  --status-used-text: var(--martian-200);
+  --status-expired-bg: var(--night-700);
+  --status-expired-text: var(--mud-300);
+}

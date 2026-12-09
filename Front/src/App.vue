@@ -1,0 +1,487 @@
+<script setup lang="ts">
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useTheme } from '@/composables/useTheme'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+const theme = useTheme()
+
+const themeLabel = computed(
+  () => ({ system: 'Auto', light: 'Light', dark: 'Dark' })[theme.mode.value],
+)
+const route = useRoute()
+const router = useRouter()
+
+// Phone menu (below 720px the nav and user menu move into a drop-down panel).
+const menuOpen = ref(false)
+watch(
+  () => route.fullPath,
+  () => {
+    menuOpen.value = false
+  },
+)
+
+async function signOut() {
+  menuOpen.value = false
+  await auth.logout()
+  await router.push({ name: 'login' })
+}
+</script>
+
+<template>
+  <header class="site-header" @keydown.esc="menuOpen = false">
+    <RouterLink to="/" class="brand">Warhammer League</RouterLink>
+
+    <nav v-if="auth.user" class="site-nav desktop-only" aria-label="Main">
+      <RouterLink to="/">Leagues</RouterLink>
+      <RouterLink v-if="auth.canInvite" to="/invites">Invites</RouterLink>
+      <!-- League tabs (Leaderboard, Rules, Players, Matches, Admin) will go here once a league is open. -->
+    </nav>
+
+    <div class="header-right">
+      <button
+        type="button"
+        class="theme-toggle"
+        :title="`Theme: ${themeLabel} (click to change)`"
+        :aria-label="`Theme: ${themeLabel}. Click to change.`"
+        @click="theme.cycle"
+      >
+        <!-- Auto: half-filled circle -->
+        <svg v-if="theme.mode.value === 'system'" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor" />
+        </svg>
+        <!-- Light: sun -->
+        <svg v-else-if="theme.mode.value === 'light'" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="3" fill="currentColor" />
+          <path
+            d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6 13 13M3 13l1.4-1.4M11.6 4.4 13 3"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+        </svg>
+        <!-- Dark: moon -->
+        <svg v-else viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z" fill="currentColor" />
+        </svg>
+        <span class="theme-label">{{ themeLabel }}</span>
+      </button>
+
+      <div v-if="auth.user" class="user-menu desktop-only">
+        <span>{{ auth.user.displayName }}</span>
+        <span v-if="auth.user.isAdmin" class="badge">Admin</span>
+        <button type="button" class="link-button" @click="signOut">Sign out</button>
+      </div>
+
+      <button
+        v-if="auth.user"
+        type="button"
+        class="menu-button mobile-only"
+        :aria-expanded="menuOpen"
+        aria-controls="mobile-menu"
+        :aria-label="menuOpen ? 'Close menu' : 'Open menu'"
+        @click="menuOpen = !menuOpen"
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path
+            v-if="!menuOpen"
+            d="M3 5h14M3 10h14M3 15h14"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+          <path
+            v-else
+            d="M5 5l10 10M15 5L5 15"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Phone menu -->
+    <div v-if="auth.user && menuOpen" id="mobile-menu" class="mobile-menu mobile-only">
+      <nav class="mobile-nav" aria-label="Main">
+        <RouterLink to="/">Leagues</RouterLink>
+        <RouterLink v-if="auth.canInvite" to="/invites">Invites</RouterLink>
+      </nav>
+      <div class="mobile-user">
+        <span>
+          Signed in as <strong>{{ auth.user.displayName }}</strong>
+          <span v-if="auth.user.isAdmin" class="badge">Admin</span>
+        </span>
+        <button type="button" class="link-button" @click="signOut">Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="site-main">
+    <RouterView />
+  </main>
+</template>
+
+<style>
+html {
+  -webkit-text-size-adjust: 100%; /* stop iOS enlarging text in landscape */
+}
+
+/* Our own hover/focus styles replace the grey box mobile browsers flash on tap. */
+a,
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+}
+
+a {
+  color: var(--link);
+}
+
+a:hover {
+  color: var(--link-hover);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* ---- Shared form styles ---- */
+.form-card {
+  max-width: 420px;
+  margin: 2rem auto;
+  padding: 1.5rem 1.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--primary-accent);
+  border-radius: 8px;
+}
+
+@media (max-width: 720px) {
+  .form-card {
+    margin: 0.5rem auto 1.5rem;
+    padding: 1.25rem;
+  }
+}
+
+.form-card h1 {
+  margin-top: 0;
+  font-size: 1.5rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+}
+
+.field label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.field input,
+.field select {
+  padding: 0.5rem 0.6rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.field input:focus,
+.field select:focus {
+  border-color: var(--primary-accent);
+}
+
+.field-hint {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.field-error {
+  color: var(--error-text);
+  font-size: 0.85rem;
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.checkbox input {
+  accent-color: var(--primary);
+}
+
+.error-banner {
+  background: var(--error-bg);
+  color: var(--error-text);
+  border-left: 4px solid var(--error-border);
+  border-radius: 6px;
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 1rem;
+}
+
+.primary-button {
+  background: var(--primary);
+  color: var(--text-on-dark);
+  border: none;
+  border-radius: 6px;
+  padding: 0.6rem 1.1rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary-button:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+.primary-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--link-hover);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+</style>
+
+<style scoped>
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.5rem;
+  min-height: 2.25rem;
+  padding: 0.75rem 1.5rem;
+  background: var(--header-bg);
+  color: var(--header-text);
+  border-bottom: 3px solid var(--primary-accent);
+}
+
+.brand {
+  color: var(--header-text);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+}
+
+.brand:hover {
+  color: var(--accent);
+}
+
+.site-nav {
+  display: flex;
+  gap: 1rem;
+}
+
+.site-nav a {
+  color: var(--header-link);
+  text-decoration: none;
+}
+
+.site-nav a:hover {
+  color: var(--header-text);
+}
+
+.site-nav a.router-link-exact-active {
+  color: var(--header-link-active);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.header-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.theme-toggle {
+  background: transparent;
+  color: var(--header-link);
+  border: 1px solid var(--night-500);
+  border-radius: 999px;
+  padding: 0.15rem 0.7rem;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.theme-toggle svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  vertical-align: -0.15rem;
+  margin-right: 0.25rem;
+}
+
+.theme-toggle:hover {
+  color: var(--header-text);
+  border-color: var(--accent);
+}
+
+.user-menu {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.9rem;
+}
+
+.user-menu .link-button {
+  color: var(--header-link);
+}
+
+.user-menu .link-button:hover {
+  color: var(--header-text);
+}
+
+.badge {
+  background: var(--accent);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.site-main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+/* ---- Phone menu ---- */
+.menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem; /* 44px touch target */
+  height: 2.75rem;
+  margin: -0.5rem -0.75rem -0.5rem 0;
+  background: transparent;
+  color: var(--header-text);
+  border: none;
+  cursor: pointer;
+}
+
+.menu-button svg {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.mobile-menu {
+  flex-basis: 100%;
+  margin-top: 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--night-600);
+}
+
+.mobile-nav {
+  display: flex;
+  flex-direction: column;
+}
+
+.mobile-nav a {
+  padding: 0.7rem 0; /* tall enough to tap */
+  color: var(--header-link);
+  text-decoration: none;
+  font-size: 1.05rem;
+}
+
+.mobile-nav a.router-link-exact-active {
+  color: var(--header-link-active);
+}
+
+.mobile-user {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 0 0.25rem;
+  border-top: 1px solid var(--night-600);
+  color: var(--header-link);
+  font-size: 0.95rem;
+}
+
+.mobile-user .badge {
+  margin-left: 0.4rem;
+}
+
+.mobile-user .link-button {
+  color: var(--header-text);
+  padding: 0.5rem 0;
+}
+
+.mobile-only {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .site-header {
+    padding: 0.75rem 1rem;
+  }
+
+  .desktop-only {
+    display: none;
+  }
+
+  .mobile-only {
+    display: inline-flex;
+  }
+
+  .mobile-menu.mobile-only {
+    display: block;
+  }
+
+  .header-right {
+    gap: 0.75rem;
+  }
+
+  /* Icon-only theme switch; the label stays for screen readers via aria-label. */
+  .theme-label {
+    display: none;
+  }
+
+  .theme-toggle {
+    padding: 0.35rem 0.55rem;
+  }
+
+  .theme-toggle svg {
+    margin-right: 0;
+  }
+
+  .site-main {
+    padding: 1rem;
+  }
+}
+</style>
