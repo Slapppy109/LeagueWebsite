@@ -1,4 +1,4 @@
--- Photos: metadata only. The image file lives on disk (outside wwwroot) and is named <Id>.jpg.
+-- Photos: metadata only. The image file lives on disk in Photos:Path (default Back/LeagueApi/App_Data/photos), named by its Id.
 -- Paint evidence points at photos from PaintSubmissions. MatchId is for optional match photos.
 -- Id is a GUID stored as text. SQLite has no NEWID(), so the API generates it (Guid.NewGuid()); EF Core does this
 -- automatically for Guid keys.

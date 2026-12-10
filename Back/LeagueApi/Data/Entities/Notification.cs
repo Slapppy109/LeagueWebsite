@@ -14,6 +14,8 @@ public class Notification
     public string Message { get; set; } = null!;
     public int? MatchId { get; set; }
     public int? PhaseId { get; set; }
+    /// <summary>The invite a LeagueInviteReceived / InviteAccepted / InviteDeclined notification is about.</summary>
+    public int? InviteId { get; set; }
     public bool ActionRequired { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? ReadAt { get; set; }

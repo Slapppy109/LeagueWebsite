@@ -8,10 +8,10 @@ namespace LeagueApi.Data;
 
 /// <summary>
 /// EF Core context for the league database.
-/// The schema comes from the SQL scripts in Database/SQLite (not from EF migrations), so this model only
+/// The schema comes from the SQL scripts in Database (not from EF migrations), so this model only
 /// describes the existing tables and views. Never call Database.EnsureCreated() or Migrate() on it.
 /// It inherits the ASP.NET Identity tables (AspNetUsers, AspNetRoles ...) from IdentityDbContext;
-/// those are created by Database/SQLite/Tables/Identity.sql.
+/// those are created by Database/Tables/Identity.sql.
 /// </summary>
 public class LeagueDbContext(DbContextOptions<LeagueDbContext> options) : IdentityDbContext<IdentityUser>(options)
 {

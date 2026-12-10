@@ -8,8 +8,6 @@ declare module 'vue-router' {
     public?: boolean
     /** Signed-in users are sent to the home page instead. */
     guestOnly?: boolean
-    /** Only admins and league managers. */
-    requiresInviteRights?: boolean
   }
 }
 
@@ -34,10 +32,29 @@ const router = createRouter({
       meta: { public: true },
     },
     {
+      // Header "Players" link: opens your most recently started active league.
+      path: '/players',
+      name: 'players-home',
+      component: () => import('@/views/PlayersHomeView.vue'),
+      meta: { section: 'players' },
+    },
+    {
+      path: '/leagues/:leagueId(\\d+)/players',
+      name: 'players',
+      component: () => import('@/views/PlayersView.vue'),
+      meta: { section: 'players' },
+    },
+    {
+      path: '/leagues/:leagueId(\\d+)/players/:playerId(\\d+)',
+      name: 'player',
+      component: () => import('@/views/PlayerView.vue'),
+      meta: { section: 'players' },
+    },
+    {
       path: '/invites',
       name: 'invites',
+      // Players who open it see "Only league managers can send invites"; the API checks again.
       component: () => import('@/views/InvitesView.vue'),
-      meta: { requiresInviteRights: true },
     },
   ],
 })
@@ -51,9 +68,6 @@ router.beforeEach(async (to) => {
   }
   if (!auth.isSignedIn) {
     return { name: 'login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
-  }
-  if (to.meta.requiresInviteRights && !auth.canInvite) {
-    return { name: 'home' }
   }
   return true
 })

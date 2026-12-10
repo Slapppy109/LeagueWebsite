@@ -1,0 +1,356 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import * as api from '@/api/client'
+import LeagueSelector from '@/components/LeagueSelector.vue'
+import { dateRange, dayOnly, elo, initials } from '@/utils/format'
+
+// Everyone in a league, ranked by league points, with a switcher for your other leagues in the corner.
+// A finished league shows its final standings and the champion.
+const route = useRoute()
+const leagueId = computed(() => Number(route.params.leagueId))
+
+const league = ref<api.LeagueDetail | null>(null)
+const players = ref<api.PlayerListItem[]>([])
+const mine = ref<api.MyLeagues>({ active: [], archived: [] })
+const loading = ref(true)
+const error = ref('')
+
+watch(
+  leagueId,
+  async (id) => {
+    loading.value = true
+    error.value = ''
+    try {
+      const [lg, list, my] = await Promise.all([
+        api.getLeague(id),
+        api.getPlayers(id),
+        api.getMyLeagues(),
+      ])
+      league.value = lg
+      players.value = list
+      mine.value = my
+    } catch (e) {
+      error.value =
+        e instanceof api.ApiError && e.status === 404
+          ? 'League not found.'
+          : 'Could not load the players.'
+    } finally {
+      loading.value = false
+    }
+  },
+  { immediate: true },
+)
+
+const finished = computed(() => league.value?.status === 'Finished')
+const phase = computed(() =>
+  league.value?.phases.find((p) => p.id === league.value?.currentPhaseId),
+)
+const currentSub = computed(() => {
+  const l = league.value
+  if (!l) return ''
+  if (finished.value) return dateRange(l.startDate, l.endDate ?? l.phases.at(-1)?.endDate ?? null)
+  if (phase.value)
+    return `Phase ${phase.value.phaseNumber} · ${phase.value.pointsLimit} pts · started ${dayOnly(l.startDate)}`
+  return l.status === 'Draft' ? 'Starting soon' : `Started ${dayOnly(l.startDate)}`
+})
+const countLine = computed(
+  () =>
+    `${players.value.length} ${finished.value ? 'players' : 'active players'} · ranked by league points`,
+)
+const record = (p: api.PlayerListItem) => `${p.record.wins}–${p.record.losses}–${p.record.draws}`
+const isChampion = (p: api.PlayerListItem) => finished.value && p.position === 1
+const playerLink = (p: api.PlayerListItem) => ({
+  name: 'player',
+  params: { leagueId: leagueId.value, playerId: p.playerId },
+})
+</script>
+
+<template>
+  <div class="players-page">
+    <div class="top">
+      <div class="title">
+        <h1>Players</h1>
+        <p v-if="league && !loading" class="muted">{{ countLine }}</p>
+      </div>
+      <LeagueSelector
+        v-if="league"
+        :mine="mine"
+        :current-id="league.id"
+        :current-name="league.name"
+        :current-sub="currentSub"
+      />
+    </div>
+
+    <p v-if="loading && !league" class="muted">Loading…</p>
+    <div v-else-if="error" class="error-banner" role="alert">{{ error }}</div>
+
+    <template v-else-if="league">
+      <div v-if="finished" class="finished-banner" role="note">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path
+            d="M3.5 14V2.5M3.5 3h8l-1.6 2.8L11.5 8.5h-8"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span><strong>This league is finished.</strong> These are the final standings.</span>
+      </div>
+
+      <section class="list-card" aria-labelledby="standings-title">
+        <h2 id="standings-title">{{ finished ? 'Final standings' : 'Standings' }}</h2>
+        <p v-if="!players.length" class="empty muted">No players yet.</p>
+
+        <!-- Desktop: table -->
+        <div v-else class="table-scroll desktop">
+          <table class="data-table players-table">
+            <thead>
+              <tr>
+                <th class="num rank">#</th>
+                <th>Player</th>
+                <th>Faction</th>
+                <th class="num">Elo</th>
+                <th class="num">League points</th>
+                <th class="num">W–L–D</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="p in players" :key="p.playerId" :class="{ me: p.isMe }">
+                <td class="num rank">
+                  <strong>{{ p.position || '—' }}</strong>
+                </td>
+                <td>
+                  <span class="who">
+                    <span class="avatar" aria-hidden="true">{{ initials(p.displayName) }}</span>
+                    <RouterLink :to="playerLink(p)" class="name">{{ p.displayName }}</RouterLink>
+                    <span v-if="p.isMe" class="muted small">(you)</span>
+                    <span v-if="p.role === 'Manager'" class="pill pill-warn">Manager</span>
+                    <span v-if="isChampion(p)" class="pill pill-warn">Champion</span>
+                  </span>
+                </td>
+                <td class="muted">{{ p.faction ?? '—' }}</td>
+                <td class="num">{{ elo(p.elo) }}</td>
+                <td class="num">
+                  <strong>{{ p.leaguePoints }}</strong>
+                </td>
+                <td class="num">{{ record(p) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Phone: one compact row per player -->
+        <ol v-if="players.length" class="phone">
+          <li v-for="p in players" :key="p.playerId" :class="{ me: p.isMe }">
+            <span class="rank-num">{{ p.position || '—' }}</span>
+            <span class="avatar" aria-hidden="true">{{ initials(p.displayName) }}</span>
+            <span class="middle">
+              <span class="who">
+                <RouterLink :to="playerLink(p)" class="name">{{ p.displayName }}</RouterLink>
+                <span v-if="p.isMe" class="muted small">(you)</span>
+                <span v-if="p.role === 'Manager'" class="pill pill-warn">Manager</span>
+                <span v-if="isChampion(p)" class="pill pill-warn">Champion</span>
+              </span>
+              <span class="muted small">{{ p.faction ?? '—' }} · {{ record(p) }}</span>
+            </span>
+            <span class="right">
+              <strong>{{ p.leaguePoints }} LP</strong>
+              <span class="muted small">Elo {{ elo(p.elo) }}</span>
+            </span>
+          </li>
+        </ol>
+      </section>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.players-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.9rem;
+  line-height: 1.2;
+}
+
+.title p {
+  margin: 0.25rem 0 0;
+}
+
+.finished-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.875rem;
+  border-radius: 10px;
+  background: var(--mud-100);
+  color: var(--asphalt-500);
+  font-size: 0.9rem;
+}
+
+:root[data-theme='dark'] .finished-banner {
+  background: var(--night-700);
+  color: var(--mud-200);
+}
+
+.list-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.list-card h2 {
+  margin: 0;
+  padding: 0.875rem 1.25rem;
+  font-size: 1rem;
+}
+
+.empty {
+  margin: 0;
+  padding: 0 1.25rem 1rem;
+}
+
+.desktop {
+  margin: 0;
+  padding: 0;
+}
+
+.players-table th,
+.players-table td {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+
+.players-table th:first-child,
+.players-table td:first-child {
+  padding-left: 1.25rem;
+}
+
+.players-table th:last-child,
+.players-table td:last-child {
+  padding-right: 1.25rem;
+}
+
+.rank {
+  width: 3rem;
+}
+
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+}
+
+.avatar {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--rust-100);
+  color: var(--rust-700);
+}
+
+:root[data-theme='dark'] .avatar {
+  background: var(--rust-800);
+  color: var(--rust-100);
+}
+
+.name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.me {
+  background: var(--martian-50);
+}
+
+:root[data-theme='dark'] .me {
+  background: var(--night-700);
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+.phone {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.phone li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0.875rem;
+  border-top: 1px solid var(--border);
+}
+
+.rank-num {
+  width: 1.4rem;
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.middle {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  h1 {
+    font-size: 1.5rem;
+  }
+
+  .top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.875rem;
+  }
+
+  .list-card h2 {
+    padding: 0.75rem 0.875rem;
+  }
+
+  .desktop {
+    display: none;
+  }
+
+  .phone {
+    display: block;
+  }
+}
+</style>

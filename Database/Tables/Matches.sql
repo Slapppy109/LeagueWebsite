@@ -11,7 +11,6 @@ CREATE TABLE IF NOT EXISTS Matches (
     Player1Id       INTEGER NOT NULL,
     Player2Id       INTEGER NOT NULL,
     Status          TEXT    NOT NULL DEFAULT 'Scheduled',
-    ScheduledAt     TEXT    NULL,
     PlayedAt        TEXT    NULL,
     MissionName     TEXT    NULL,
     Player1VP       INTEGER NULL,

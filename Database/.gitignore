@@ -1,0 +1,5 @@
+# The league database (holds password hashes and player data) and SQLite's temporary files
+*.db
+*.db-wal
+*.db-shm
+*.db-journal

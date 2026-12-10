@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using LeagueApi.Auth;
 using LeagueApi.Data;
+using LeagueApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -11,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
 // ---------- Database ----------
-// SQLite file created by Database/SQLite/00_run_all.sql.
+// SQLite file Database/league.db, created by Database/00_run_all.sql.
 builder.Services.AddDbContext<LeagueDbContext>(options =>
     options.UseSqlite(BuildLeagueConnectionString(builder.Configuration, builder.Environment)));
 
@@ -81,7 +82,21 @@ builder.Services.AddRateLimiter(options =>
         RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    // The invite landing page looks up its code once per visit: a little more room, still too slow to guess codes.
+    options.AddPolicy(RateLimitPolicies.InvitePreview, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
 });
+
+// ---------- League services ----------
+builder.Services.AddScoped<CurrentPlayer>();
+builder.Services.AddScoped<LeagueInvites>();               // invite status, joining from an invite, invite notifications
+builder.Services.AddScoped<MatchWorkflow>();
+builder.Services.AddSingleton<PhotoStorage>();                 // photos on disk: Photos:Path (default App_Data/photos)
+builder.Services.AddScoped<BeforePhotoRequests>();
+builder.Services.AddHostedService<NoShowAutoConfirmService>(); // confirms undisputed no-shows after 48 hours
+builder.Services.AddHostedService<BeforePhotoRequestService>(); // asks for before photos when a phase starts
 
 // ---------- MVC ----------
 builder.Services.AddControllers()

@@ -25,3 +25,204 @@ GET {{LeagueApi_HostAddress}}/api/auth/me
 Accept: application/json
 
 ###
+
+# ---------- Player page (sign in first; ids are examples) ----------
+@leagueId = 1
+@playerId = 1
+@matchId = 1
+@phaseId = 2
+
+GET {{LeagueApi_HostAddress}}/api/leagues/{{leagueId}}
+Accept: application/json
+
+###
+
+GET {{LeagueApi_HostAddress}}/api/leagues/{{leagueId}}/players
+Accept: application/json
+
+###
+
+GET {{LeagueApi_HostAddress}}/api/leagues/{{leagueId}}/players/{{playerId}}
+Accept: application/json
+
+###
+
+GET {{LeagueApi_HostAddress}}/api/leagues/{{leagueId}}/players/{{playerId}}/elo-history
+Accept: application/json
+
+###
+
+GET {{LeagueApi_HostAddress}}/api/leagues/{{leagueId}}/players/{{playerId}}/matches
+Accept: application/json
+
+###
+
+GET {{LeagueApi_HostAddress}}/api/leagues/{{leagueId}}/players/{{playerId}}/rosters
+Accept: application/json
+
+###
+
+GET {{LeagueApi_HostAddress}}/api/leagues/{{leagueId}}/players/{{playerId}}/painting
+Accept: application/json
+
+###
+
+# ---------- Actions (only for your own player) ----------
+
+PUT {{LeagueApi_HostAddress}}/api/leagues/{{leagueId}}/roster
+Content-Type: application/json
+
+{
+  "faction": "Necrons",
+  "totalPoints": 995,
+  "list": "https://www.example.com/my-list"
+}
+
+###
+
+POST {{LeagueApi_HostAddress}}/api/matches/{{matchId}}/result
+Content-Type: application/json
+
+{
+  "myVp": 84,
+  "opponentVp": 55,
+  "battleReportUrl": "https://www.youtube.com/watch?v=example"
+}
+
+###
+
+POST {{LeagueApi_HostAddress}}/api/matches/{{matchId}}/no-show
+
+###
+
+POST {{LeagueApi_HostAddress}}/api/matches/{{matchId}}/confirm
+
+###
+
+POST {{LeagueApi_HostAddress}}/api/matches/{{matchId}}/dispute
+Content-Type: application/json
+
+{
+  "reason": "The score was 62-78, not 78-62."
+}
+
+###
+
+POST {{LeagueApi_HostAddress}}/api/leagues/{{leagueId}}/phases/{{phaseId}}/painting/before
+Content-Type: multipart/form-data; boundary=photo-boundary
+
+--photo-boundary
+Content-Disposition: form-data; name="photo"; filename="before.jpg"
+Content-Type: image/jpeg
+
+< ./before.jpg
+--photo-boundary--
+
+###
+
+# ---------- Notifications (your own) ----------
+
+GET {{LeagueApi_HostAddress}}/api/notifications
+Accept: application/json
+
+###
+
+GET {{LeagueApi_HostAddress}}/api/notifications/count
+Accept: application/json
+
+###
+
+@notificationId = 1
+POST {{LeagueApi_HostAddress}}/api/notifications/{{notificationId}}/read
+
+###
+
+POST {{LeagueApi_HostAddress}}/api/notifications/{{notificationId}}/ignore
+
+###
+
+# ---------- My leagues ----------
+
+GET {{LeagueApi_HostAddress}}/api/me/leagues
+Accept: application/json
+
+###
+
+### Invites (league managers and admins). The code is returned only once.
+@inviteId = 1
+
+GET {{LeagueApi_HostAddress}}/api/invites/options
+
+###
+
+GET {{LeagueApi_HostAddress}}/api/invites?leagueId={{leagueId}}
+
+###
+
+POST {{LeagueApi_HostAddress}}/api/invites
+Content-Type: application/json
+
+{
+  "leagueId": {{leagueId}},
+  "expiresInDays": 7,
+  "note": "Dave from the Saturday group"
+}
+
+###
+
+# "New link": revokes the old invite and returns a new code that lasts 7 days
+POST {{LeagueApi_HostAddress}}/api/invites/{{inviteId}}/regenerate
+
+###
+
+DELETE {{LeagueApi_HostAddress}}/api/invites/{{inviteId}}
+
+###
+
+### Receiving invites
+@inviteCode = K7QM-3XPD-9TRW
+
+# What the invite link page shows (no sign-in needed)
+GET {{LeagueApi_HostAddress}}/api/invites/preview?code={{inviteCode}}
+
+###
+
+# Signed in: join the league of a link invite
+POST {{LeagueApi_HostAddress}}/api/invites/accept
+Content-Type: application/json
+
+{
+  "code": "{{inviteCode}}"
+}
+
+###
+
+# Players you could invite straight to a league (managers)
+GET {{LeagueApi_HostAddress}}/api/invites/candidates?leagueId={{leagueId}}
+
+###
+
+# Invite an existing player: no link, it goes to their bell
+POST {{LeagueApi_HostAddress}}/api/invites
+Content-Type: application/json
+
+{
+  "leagueId": {{leagueId}},
+  "invitedPlayerId": {{playerId}},
+  "expiresInDays": 7
+}
+
+###
+
+# Invites waiting for you, then Join league or Decline
+GET {{LeagueApi_HostAddress}}/api/me/invites
+
+###
+
+POST {{LeagueApi_HostAddress}}/api/invites/{{inviteId}}/accept
+
+###
+
+POST {{LeagueApi_HostAddress}}/api/invites/{{inviteId}}/decline
+
+###

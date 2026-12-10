@@ -1,4 +1,5 @@
 import './assets/palette.css'
+import './assets/league.css'
 
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'

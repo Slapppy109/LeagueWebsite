@@ -1,44 +1,61 @@
-# Warhammer league: SQLite scripts
+# Warhammer league: database (SQLite)
 
-SQLite version of the SQL Server scripts in the parent `Database` folder. Same tables, columns, constraints, indexes and views.
+The schema for `league.db`, the SQLite database the API reads and writes. These scripts are the source of truth for the
+schema: the API does not use EF Core migrations.
 
-## Running
+## Create the database
 ```
-cd Database\SQLite
+cd Database
 sqlite3 league.db ".read 00_run_all.sql"
 ```
-Then, for each new growth league:
+This creates the sign-in tables, the league tables and the views. It can be re-run safely (tables and indexes use
+`IF NOT EXISTS`, views are dropped and recreated). The API expects the file at `Database/league.db`
+(see `ConnectionStrings:League` in `Back/LeagueApi/appsettings.json`).
+
+Then, for each new growth league, create its four phases:
 ```
 sqlite3 league.db
 .parameter set :LeagueId 1
 .read Seed/CreateGrowthPhases.sql
 ```
-The scripts can be re-run safely (tables and indexes use `IF NOT EXISTS`, views are dropped and recreated).
+Running it twice for the same league fails on the unique (LeagueId, PhaseNumber) constraint, so phases can't be duplicated.
 
-## What changed from the SQL Server version
-| SQL Server | SQLite |
+## Updating an existing database
+When a table changes after `league.db` was created, a script in `Migrations/` brings an existing database up to date.
+Run each one you haven't run yet, in number order, from the Database folder:
+```
+sqlite3 league.db ".read Migrations/001_drop_Matches_ScheduledAt.sql"
+sqlite3 league.db ".read Migrations/002_before_photo_requests.sql"
+sqlite3 league.db ".read Migrations/003_invite_notes_and_revoke.sql"
+sqlite3 league.db ".read Migrations/004_direct_invites.sql"
+```
+A database created from the current scripts already has every change and needs none of them.
+
+| Migration | What it does |
 |---|---|
-| `dbo.` prefix | removed (SQLite has no schemas) |
-| `INT IDENTITY(1,1)` | `INTEGER PRIMARY KEY AUTOINCREMENT` |
-| `NVARCHAR(n)` / `NVARCHAR(MAX)` | `TEXT` (lengths are not enforced; validate them in the API / EF) |
-| `DATETIME2`, `DATE` | `TEXT` (`YYYY-MM-DD HH:MM:SS.SSS` in UTC; dates as `YYYY-MM-DD`) |
-| `SYSUTCDATETIME()` | `strftime('%Y-%m-%d %H:%M:%f', 'now')` (UTC, millisecond precision) |
-| `BIT` | `INTEGER` with a `CHECK (x IN (0, 1))` |
-| `DECIMAL(8,2)` (Elo, K-factor) | `REAL`: map to `double` in C#, and round Elo to 2 decimals before saving |
-| `UNIQUEIDENTIFIER` + `NEWID()` | `TEXT`; the API generates the GUID (`Guid.NewGuid()`) |
-| `N'...'` strings | plain `'...'` |
-| `INCLUDE (...)` on indexes | removed; on two indexes the included columns became key columns |
-| `CROSS APPLY (VALUES ...)` in views | `UNION ALL` |
-| `ISNULL` / `CASE WHEN x < 0` | `IFNULL` / `MAX(x, 0)` |
-| `CREATE OR ALTER VIEW` | `DROP VIEW IF EXISTS` + `CREATE VIEW` |
-| `usp_CreateGrowthPhases` stored procedure | `Seed/CreateGrowthPhases.sql` with a `:LeagueId` parameter. Running it twice for one league fails on the unique (LeagueId, PhaseNumber) constraint, which replaces the procedure's error |
-| `LIKE N'https://%'` URL checks | `substr(url, 1, 8) = 'https://'` (SQLite `LIKE` ignores case) |
-| `GO`, `:r` (sqlcmd) | `.read` (sqlite3 command line) |
+| `001_drop_Matches_ScheduledAt.sql` | Removes `Matches.ScheduledAt` (match scheduling is handled off-site) |
+| `002_before_photo_requests.sql` | One open "upload your before photo" request per player per phase |
+| `003_invite_notes_and_revoke.sql` | Invites get a "who is it for" note, a Revoked state, and a link to the invite that replaced them. Run it only once |
+| `004_direct_invites.sql` | Invites sent straight to an existing player (`InvitedPlayerId`), a Declined state, and `Notifications.InviteId`. Run it only once |
+
+## Layout
+- `00_run_all.sql`: creates everything in dependency order
+- `Tables/`: one file per table. `Identity.sql` holds the ASP.NET Identity sign-in tables (`AspNetUsers`, `AspNetRoles` …)
+- `Views/`: standings, phase standings, points per match, player records
+- `Seed/CreateGrowthPhases.sql`: the four growth phases for a league
+- `Migrations/`: one-off updates for databases created with older scripts
 
 ## Things to know
-- **Foreign keys are off by default in SQLite.** `00_run_all.sql` turns them on for that session, and EF Core's SQLite provider turns them on for every connection. Any other tool you use to edit data needs `PRAGMA foreign_keys = ON;`.
-- **Decimal → double.** EF Core's SQLite provider can't sort or compare `decimal` columns inside the database, which would break ordering the leaderboard by Elo. That's why the Elo columns are `REAL`.
-- **Text comparisons are case-sensitive** (SQL Server's default is not). Store `Invites.CodeHash` in one case, e.g. lowercase hex, and compare user-entered names with `COLLATE NOCASE` or by normalising in the API.
-- `Players.UserId` still references `AspNetUsers`. With EF Core's SQLite provider, the Identity migration creates that table.
-- `AuditLog` is still optional (commented out in `00_run_all.sql`).
-- All the "Rules that stay in the API" in the parent README still apply unchanged.
+- **Foreign keys are off by default in SQLite.** `00_run_all.sql` turns them on for its session and the API turns them on
+  for every connection. Any other tool you use to edit data needs `PRAGMA foreign_keys = ON;`.
+- **Dates** are stored as text in UTC: `YYYY-MM-DD HH:MM:SS.SSS` for timestamps, `YYYY-MM-DD` for dates.
+- **Elo values are `REAL`** (a `double` in C#). SQLite has no decimal type, and EF can't sort decimals in SQLite.
+- **Text lengths aren't enforced** by SQLite, so the API validates them.
+- **Text comparison is case-sensitive.** Invite code hashes are stored as lowercase hex.
+- **`league.db` holds password hashes**, so it is git-ignored (see `.gitignore` here). Back it up, but don't commit it.
+- `AuditLog` is optional (commented out in `00_run_all.sql`).
+- **Painting starts with a before photo.** The database refuses an after photo without a before photo
+  (`PaintSubmissions`), and allows one open before-photo request per player per phase (`Notifications`).
+- Rules that live in the API rather than the database: when a roster can be edited, Elo calculation and replay,
+  the 48-hour auto-confirm for no-shows, the paint-points cap, and who may edit a roster or upload photos
+  (only the player, on their own page).

@@ -1,11 +1,14 @@
 -- Creates the whole SQLite schema in dependency order.
--- Run from inside this folder (the .read paths are relative to the current directory):
---   cd Database\SQLite
+-- Run from inside the Database folder (the .read paths are relative to the current directory):
+--   cd Database
 --   sqlite3 league.db ".read 00_run_all.sql"
--- Prerequisite: ASP.NET Identity's tables (AspNetUsers etc.) should exist, because Players references AspNetUsers.
 -- Safe to re-run: tables and indexes use IF NOT EXISTS and views are dropped and recreated.
+-- An existing league.db created with older scripts may also need the files in Migrations/ (see README.md).
 
 PRAGMA foreign_keys = ON;
+
+-- Sign-in (ASP.NET Identity) tables first: Players.UserId references AspNetUsers.
+.read Tables/Identity.sql
 
 .read Tables/Players.sql
 .read Tables/Leagues.sql

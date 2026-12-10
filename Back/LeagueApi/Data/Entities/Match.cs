@@ -15,7 +15,6 @@ public class Match
     public int Player1Id { get; set; }
     public int Player2Id { get; set; }
     public MatchStatus Status { get; set; } = MatchStatus.Scheduled;
-    public DateTime? ScheduledAt { get; set; }
     public DateTime? PlayedAt { get; set; }
     public string? MissionName { get; set; }
     public int? Player1VP { get; set; }

@@ -8,12 +8,15 @@ export class ApiError extends Error {
     public status: number,
     message: string,
     public fieldErrors: Record<string, string[]> = {},
+    /** ProblemDetails "type", e.g. "already-member" from POST /invites/accept. */
+    public type = '',
   ) {
     super(message)
   }
 }
 
 interface ProblemDetails {
+  type?: string
   title?: string
   detail?: string
   errors?: Record<string, string[]>
@@ -25,19 +28,22 @@ function toCamelCase(key: string): string {
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const isForm = body instanceof FormData
   const response = await fetch(`/api${path}`, {
     method,
     headers: {
       Accept: 'application/json',
-      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      // FormData sets its own multipart Content-Type (with the boundary).
+      ...(body !== undefined && !isForm ? { 'Content-Type': 'application/json' } : {}),
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     credentials: 'include',
   })
 
   if (!response.ok) {
     let message = `Request failed (${response.status})`
     const fieldErrors: Record<string, string[]> = {}
+    let type = ''
     if (response.status === 429) {
       message = 'Too many attempts. Wait a minute and try again.'
     }
@@ -49,12 +55,17 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
         }
       }
       message = problem.detail ?? problem.title ?? message
+      // ASP.NET fills in an RFC link when no type is given; only short custom types mean something here.
+      if (problem.type && !problem.type.startsWith('http')) type = problem.type
     } catch {
       // no JSON body
     }
-    throw new ApiError(response.status, message, fieldErrors)
+    throw new ApiError(response.status, message, fieldErrors, type)
   }
 
+  if (response.status === 413) {
+    throw new ApiError(413, 'That file is too large.')
+  }
   if (response.status === 204) {
     return undefined as T
   }
@@ -63,7 +74,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const apiGet = <T>(path: string) => request<T>('GET', path)
 export const apiPost = <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {})
+export const apiPut = <T>(path: string, body?: unknown) => request<T>('PUT', path, body ?? {})
 export const apiDelete = <T = void>(path: string) => request<T>('DELETE', path)
+export const apiUpload = <T>(path: string, form: FormData) => request<T>('POST', path, form)
 
 // ---------- Health ----------
 
@@ -139,29 +152,489 @@ export interface InviteOptions {
   leagues: InviteLeagueOption[]
 }
 
+/** Returned once: only the code's hash is stored, so the link can't be shown again later. */
 export interface CreatedInvite {
   id: number
-  code: string
+  code: string | null
   leagueId: number | null
+  note: string | null
   expiresAt: string
+  /** Direct invite: sent to this player's bell, and code is null. */
+  invitedPlayerId?: number | null
+  invitedPlayerName?: string | null
 }
 
-export type InviteStatus = 'Active' | 'Used' | 'Expired'
+/**
+ * Pending = waiting for the player, Accepted = they joined, Revoked = cancelled or replaced by a new link,
+ * Declined = a player who was invited directly said no.
+ */
+export type InviteStatus = 'Pending' | 'Accepted' | 'Expired' | 'Revoked' | 'Declined'
 
 export interface InviteSummary {
   id: number
   leagueId: number | null
   leagueName: string | null
+  note: string | null
   createdBy: string
   createdAt: string
   expiresAt: string
   usedAt: string | null
   usedBy: string | null
+  usedByPlayerId: number | null
+  revokedAt: string | null
+  replacedByInviteId: number | null
+  /** Direct invite: the existing player it was sent to. */
+  invitedPlayerId: number | null
+  invitedPlayerName: string | null
+  declinedAt: string | null
   status: InviteStatus
+  canRegenerate: boolean
+  canRevoke: boolean
 }
 
+export const INVITE_NOTE_MAX = 100
+
 export const getInviteOptions = () => apiGet<InviteOptions>('/invites/options')
-export const getInvites = () => apiGet<InviteSummary[]>('/invites')
-export const createInvite = (leagueId: number | null, expiresInDays: number) =>
-  apiPost<CreatedInvite>('/invites', { leagueId, expiresInDays })
+/** leagueId 0 = invites that join no league (admins only). */
+export const getInvites = (leagueId?: number) =>
+  apiGet<InviteSummary[]>(leagueId === undefined ? '/invites' : `/invites?leagueId=${leagueId}`)
+export const createInvite = (
+  leagueId: number | null,
+  expiresInDays: number,
+  note: string,
+  invitedPlayerId: number | null = null,
+) =>
+  apiPost<CreatedInvite>('/invites', {
+    leagueId,
+    expiresInDays,
+    note: note.trim() || null,
+    invitedPlayerId,
+  })
 export const revokeInvite = (id: number) => apiDelete(`/invites/${id}`)
+/** "New link": cancels the old invite and returns a new code that lasts 7 days. */
+export const regenerateInvite = (id: number) => apiPost<CreatedInvite>(`/invites/${id}/regenerate`)
+
+/** A player with an account who could be invited straight to the league (no link). */
+export interface InviteCandidate {
+  playerId: number
+  displayName: string
+  /** "Winter Growth League" — the leagues you share. */
+  sharedLeagues: string
+}
+export const getInviteCandidates = (leagueId: number) =>
+  apiGet<InviteCandidate[]>(`/invites/candidates?leagueId=${leagueId}`)
+
+// ---------- Receiving an invite ----------
+
+export interface InviteLeagueInfo {
+  id: number
+  name: string
+  gameSystem: string
+  status: LeagueStatus
+  playerCount: number
+  startDate: string | null
+  currentPhaseNumber: number | null
+  phaseCount: number
+  pointsLimit: number | null
+  startingElo: number
+}
+
+export type InvitePreviewStatus = 'Valid' | 'Expired' | 'Revoked' | 'Used' | 'NotFound'
+
+/** What the page an invite link opens shows. */
+export interface InvitePreview {
+  status: InvitePreviewStatus
+  league: InviteLeagueInfo | null
+  invitedBy: string | null
+  /** "league manager" or "site admin" */
+  invitedByRole: string | null
+  expiresAt: string | null
+  /** The invite joins no league: it can only create a new account. */
+  createsAccountOnly: boolean
+  signedInAs: { displayName: string; email: string; otherLeagues: string[] } | null
+  alreadyMember: boolean
+}
+
+export interface JoinedLeague {
+  leagueId: number
+  leagueName: string
+}
+
+/** A direct invite waiting for you (My leagues banner). */
+export interface InviteForMe {
+  id: number
+  league: InviteLeagueInfo
+  invitedBy: string
+  createdAt: string
+  expiresAt: string
+}
+
+export const getInvitePreview = (code: string) =>
+  apiGet<InvitePreview>(`/invites/preview?code=${encodeURIComponent(code)}`)
+/** Signed in: join the league of a link invite. 409 with type "already-member" leaves the invite unused. */
+export const acceptInviteCode = (code: string) => apiPost<JoinedLeague>('/invites/accept', { code })
+export const getMyInvites = () => apiGet<InviteForMe[]>('/me/invites')
+export const acceptInvite = (id: number) => apiPost<JoinedLeague>(`/invites/${id}/accept`)
+export const declineInvite = (id: number) => apiPost<void>(`/invites/${id}/decline`)
+
+// ---------- League detail & players ----------
+
+export type PhaseStatus = 'Upcoming' | 'Active' | 'Finished'
+
+export interface PhaseInfo {
+  id: number
+  phaseNumber: number
+  name: string
+  pointsLimit: number
+  winPoints: number
+  lossPoints: number
+  drawPoints: number
+  maxPaintPoints: number
+  eloKFactor: number
+  startDate: string | null
+  endDate: string | null
+  status: PhaseStatus
+}
+
+export interface LeagueDetail {
+  id: number
+  name: string
+  description: string | null
+  gameSystem: string
+  status: LeagueStatus
+  startDate: string | null
+  endDate: string | null
+  startingElo: number
+  noShowWinnerScore: number
+  currentPhaseId: number | null
+  phases: PhaseInfo[]
+}
+
+export interface PlayerListItem {
+  playerId: number
+  displayName: string
+  faction: string | null
+  elo: number
+  leaguePoints: number
+  position: number
+  role: MemberRole
+  isMe: boolean
+  /** Confirmed games in this league; wins include wins by default. */
+  record: { games: number; wins: number; losses: number; draws: number; winsByDefault: number }
+}
+
+export interface RosterStatus {
+  canEdit: boolean
+  reason: string
+}
+
+export interface PlayerSummary {
+  playerId: number
+  displayName: string
+  avatarUrl: string | null
+  role: MemberRole
+  isMe: boolean
+  faction: string | null
+  elo: number
+  eloChangeThisPhase: number
+  peakElo: number
+  rank: number
+  playerCount: number
+  leaguePoints: {
+    total: number
+    fromMatches: number
+    fromPainting: number
+    fromAdjustments: number
+  }
+  record: { games: number; wins: number; losses: number; draws: number; winsByDefault: number }
+  currentPhase: PhaseInfo | null
+  gamesThisPhase: number
+  atAGlance: {
+    roster: RosterStatus
+    listPoints: number | null
+    pointsLimit: number | null
+    paintStatus: string
+    paintPointsEarned: number
+    paintPointsMax: number
+  }
+  adjustments: {
+    id: number
+    points: number
+    reason: string
+    phaseId: number
+    phaseName: string
+    issuedByName: string
+    issuedByRole: string
+    createdAt: string
+    matchId: number | null
+  }[]
+}
+
+export interface EloPoint {
+  index: number
+  matchId: number | null
+  phaseId: number | null
+  date: string | null
+  opponentName: string | null
+  result: 'W' | 'L' | 'D' | null
+  elo: number
+  delta: number
+  noShow: boolean
+}
+
+export interface EloHistory {
+  startingElo: number
+  points: EloPoint[]
+  phases: {
+    phaseId: number
+    phaseNumber: number
+    name: string
+    kFactor: number
+    firstIndex: number
+    lastIndex: number
+  }[]
+}
+
+export type MatchRowStatus = 'Confirmed' | 'AwaitingConfirmation' | 'Disputed'
+
+export interface MatchRow {
+  matchId: number
+  playedAt: string | null
+  opponentId: number
+  opponentName: string
+  opponentFaction: string | null
+  result: 'W' | 'L' | 'D'
+  myVp: number
+  opponentVp: number
+  eloDelta: number | null
+  leaguePoints: number | null
+  battleReportUrl: string | null
+  status: MatchRowStatus
+  noShow: boolean
+  noShowWasMe: boolean
+  submittedByMe: boolean
+  canConfirm: boolean
+  autoConfirmsAt: string | null
+}
+
+export interface PhaseMatches {
+  phaseId: number
+  phaseNumber: number
+  name: string
+  pointsLimit: number
+  status: PhaseStatus
+  wins: number
+  losses: number
+  draws: number
+  leaguePoints: number
+  eloChange: number
+  matches: MatchRow[]
+}
+
+export interface NextUpMatch {
+  matchId: number
+  phaseId: number
+  phaseName: string
+  pointsLimit: number
+  opponentId: number
+  opponentName: string
+  opponentFaction: string | null
+  canSubmit: boolean
+}
+
+export interface PlayerMatches {
+  nextUp: NextUpMatch | null
+  phases: PhaseMatches[]
+}
+
+export interface CurrentRoster {
+  faction: string | null
+  listText: string | null
+  listUrl: string | null
+  totalPoints: number | null
+  pointsLimit: number | null
+  phaseId: number | null
+  phaseName: string | null
+  updatedAt: string | null
+  canEdit: boolean
+  lockReason: string | null
+}
+
+export interface UsedRoster {
+  faction: string
+  listText: string | null
+  listUrl: string | null
+  totalPoints: number
+  phases: string[]
+  firstUsed: string | null
+  lastUsed: string | null
+  label: 'Current' | 'Retired'
+}
+
+export interface PlayerRosters {
+  current: CurrentRoster
+  history: UsedRoster[]
+}
+
+export interface PaintPhoto {
+  id: string
+  url: string
+  uploadedAt: string | null
+}
+
+export interface PaintPhase {
+  phaseId: number
+  phaseNumber: number
+  name: string
+  pointsLimit: number
+  status: PhaseStatus
+  before: PaintPhoto | null
+  after: PaintPhoto | null
+  pointsAwarded: number | null
+  maxPoints: number
+  notes: string | null
+  paintStatus: string
+  canUpload: boolean
+}
+
+const playerPath = (leagueId: number, playerId: number) =>
+  `/leagues/${leagueId}/players/${playerId}`
+
+export const getLeague = (leagueId: number) => apiGet<LeagueDetail>(`/leagues/${leagueId}`)
+export const getPlayers = (leagueId: number) =>
+  apiGet<PlayerListItem[]>(`/leagues/${leagueId}/players`)
+export const getPlayerSummary = (leagueId: number, playerId: number) =>
+  apiGet<PlayerSummary>(playerPath(leagueId, playerId))
+export const getEloHistory = (leagueId: number, playerId: number) =>
+  apiGet<EloHistory>(`${playerPath(leagueId, playerId)}/elo-history`)
+export const getPlayerMatches = (leagueId: number, playerId: number) =>
+  apiGet<PlayerMatches>(`${playerPath(leagueId, playerId)}/matches`)
+export const getPlayerRosters = (leagueId: number, playerId: number) =>
+  apiGet<PlayerRosters>(`${playerPath(leagueId, playerId)}/rosters`)
+export const getPlayerPainting = (leagueId: number, playerId: number) =>
+  apiGet<PaintPhase[]>(`${playerPath(leagueId, playerId)}/painting`)
+
+// ---------- Actions (your own player only; the API checks) ----------
+
+/** `list` is plain text, or a single https:// link. */
+export const updateRoster = (
+  leagueId: number,
+  faction: string,
+  totalPoints: number,
+  list: string,
+) => apiPut<void>(`/leagues/${leagueId}/roster`, { faction, totalPoints, list })
+export const submitResult = (
+  matchId: number,
+  myVp: number,
+  opponentVp: number,
+  battleReportUrl: string | null,
+) => apiPost<void>(`/matches/${matchId}/result`, { myVp, opponentVp, battleReportUrl })
+export const reportNoShow = (matchId: number) => apiPost<void>(`/matches/${matchId}/no-show`)
+export const confirmMatch = (matchId: number) => apiPost<void>(`/matches/${matchId}/confirm`)
+export const disputeMatch = (matchId: number, reason: string | null) =>
+  apiPost<void>(`/matches/${matchId}/dispute`, { reason })
+
+export const MAX_PHOTO_BYTES = 10 * 1024 * 1024
+export function uploadPaintPhoto(
+  leagueId: number,
+  phaseId: number,
+  slot: 'before' | 'after',
+  file: File,
+) {
+  const form = new FormData()
+  form.append('photo', file)
+  return apiUpload<PaintPhoto>(`/leagues/${leagueId}/phases/${phaseId}/painting/${slot}`, form)
+}
+
+// ---------- Notifications (the bell) ----------
+
+export interface NotificationItem {
+  id: number
+  type: string
+  /** Action: confirm or dispute the match to clear it. Read: mark as read to clear it. */
+  kind: 'Action' | 'Read'
+  title: string
+  message: string
+  leagueId: number
+  leagueName: string
+  matchId: number | null
+  phaseId: number | null
+  createdAt: string
+  autoConfirmsAt: string | null
+  canConfirm: boolean
+  canDispute: boolean
+  /** Start-of-phase request: clears when the before photo for `phaseId` is uploaded. */
+  uploadBeforePhoto: boolean
+  /** The player may decline it (only the before-photo request). */
+  canIgnore: boolean
+  /** League invite: answer with acceptInvite / declineInvite(inviteId). */
+  inviteId: number | null
+  canAnswerInvite: boolean
+}
+
+export interface NotificationList {
+  actionCount: number
+  unreadCount: number
+  hasAny: boolean
+  items: NotificationItem[]
+}
+
+export const getNotifications = () => apiGet<NotificationList>('/notifications')
+export const getNotificationCount = () =>
+  apiGet<{ actionCount: number; unreadCount: number; hasAny: boolean }>('/notifications/count')
+export const markNotificationRead = (id: number) => apiPost<void>(`/notifications/${id}/read`)
+export const ignoreNotification = (id: number) => apiPost<void>(`/notifications/${id}/ignore`)
+
+// ---------- My leagues ----------
+
+export interface MyNextUp {
+  matchId: number
+  opponentId: number
+  opponentName: string
+  opponentFaction: string | null
+}
+
+export interface MyActiveLeague {
+  leagueId: number
+  name: string
+  status: LeagueStatus
+  role: MemberRole
+  playerId: number
+  phaseNumber: number | null
+  phaseCount: number
+  pointsLimit: number | null
+  startDate: string | null
+  rank: number
+  playerCount: number
+  elo: number
+  eloChangeThisPhase: number
+  leaguePoints: PlayerSummary['leaguePoints']
+  record: PlayerSummary['record']
+  /** null = not paired yet */
+  nextUp: MyNextUp | null
+  /** A result is waiting for you to confirm or dispute. */
+  resultToConfirm: boolean
+}
+
+export interface MyArchivedLeague {
+  leagueId: number
+  name: string
+  role: MemberRole
+  playerId: number
+  startDate: string | null
+  endDate: string | null
+  rank: number
+  playerCount: number
+  elo: number
+  record: PlayerSummary['record']
+  winnerId: number | null
+  winnerName: string | null
+  isChampion: boolean
+}
+
+export interface MyLeagues {
+  active: MyActiveLeague[]
+  archived: MyArchivedLeague[]
+}
+
+export const getMyLeagues = () => apiGet<MyLeagues>('/me/leagues')

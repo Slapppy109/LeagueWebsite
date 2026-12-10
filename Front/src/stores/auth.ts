@@ -40,6 +40,15 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = await api.register(request)
   }
 
+  /** Reloads the signed-in user, e.g. after joining a league (the header and canInvite depend on it). */
+  async function reload() {
+    try {
+      user.value = await api.getMe()
+    } catch {
+      // keep what we had
+    }
+  }
+
   async function logout() {
     try {
       await api.logout()
@@ -48,5 +57,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { user, loaded, isSignedIn, canInvite, load, login, register, logout }
+  return { user, loaded, isSignedIn, canInvite, load, login, register, reload, logout }
 })

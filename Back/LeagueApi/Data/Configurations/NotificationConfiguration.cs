@@ -14,5 +14,6 @@ public class NotificationConfiguration : IEntityTypeConfiguration<Notification>
         e.HasOne<League>().WithMany().HasForeignKey(x => x.LeagueId);
         e.HasOne(x => x.Match).WithMany().HasForeignKey(x => x.MatchId);
         e.HasOne<LeaguePhase>().WithMany().HasForeignKey(x => x.PhaseId);
+        e.HasOne<Invite>().WithMany().HasForeignKey(x => x.InviteId);
     }
 }

@@ -42,9 +42,9 @@ public static class FirstRunSetup
             var oldInvites = await db.Invites
                 .Where(i => i.CreatedByUserId == InviteCodes.SystemCreator && i.UsedAt == null)
                 .ToListAsync();
-            foreach (var old in oldInvites.Where(i => i.ExpiresAt > now))
+            foreach (var old in oldInvites.Where(i => i.RevokedAt == null && i.ExpiresAt > now))
             {
-                old.ExpiresAt = now;
+                old.RevokedAt = now;
             }
 
             var code = InviteCodes.Generate();
@@ -64,7 +64,7 @@ public static class FirstRunSetup
         catch (SqliteException ex)
         {
             // Don't crash: /api/health will show the database problem.
-            logger.LogError(ex, "First-run setup skipped: the database isn't ready. Run Database/SQLite/00_run_all.sql.");
+            logger.LogError(ex, "First-run setup skipped: the database isn't ready. Run Database/00_run_all.sql.");
         }
     }
 }

@@ -1,5 +1,7 @@
 -- PaintSubmissions: one row per player per phase with a before photo (start of phase) and an after photo (end).
--- Timestamps are set by the server. The after photo requires a before photo. Allowed only while the phase is Active (API rule).
+-- The before photo comes first: when a phase starts, every player is asked for it (a BeforePhotoRequested
+-- notification), and an after photo can't be saved without one (CK_PaintSubmissions_AfterNeedsBefore).
+-- Timestamps are set by the server. Uploads are allowed only while the phase is Active (API rule).
 CREATE TABLE IF NOT EXISTS PaintSubmissions (
     Id            INTEGER NOT NULL CONSTRAINT PK_PaintSubmissions PRIMARY KEY AUTOINCREMENT,
     PhaseId       INTEGER NOT NULL,

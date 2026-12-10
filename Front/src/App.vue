@@ -3,6 +3,8 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { computed, ref, watch } from 'vue'
 import { useTheme } from '@/composables/useTheme'
 import { useAuthStore } from '@/stores/auth'
+import { useNotificationsStore } from '@/stores/notifications'
+import NotificationBell from '@/components/NotificationBell.vue'
 
 const auth = useAuthStore()
 const theme = useTheme()
@@ -11,6 +13,22 @@ const themeLabel = computed(
   () => ({ system: 'Auto', light: 'Light', dark: 'Dark' })[theme.mode.value],
 )
 const route = useRoute()
+/** Players list and player pages all light up the header's "Players" link. */
+const inPlayers = computed(() => route.meta.section === 'players')
+// On an invite link, "Sign in" opens the sign-in-and-join form for that invite instead of the plain sign-in page.
+const signInLink = computed(() =>
+  route.name === 'register' && typeof route.query.code === 'string'
+    ? { name: 'register', query: { code: route.query.code, mode: 'signin' } }
+    : { name: 'login' },
+)
+
+// Notifications are checked while someone is signed in (every minute, see stores/notifications.ts).
+const notifications = useNotificationsStore()
+watch(
+  () => auth.isSignedIn,
+  (signedIn) => (signedIn ? notifications.start() : notifications.stop()),
+  { immediate: true },
+)
 const router = useRouter()
 
 // Phone menu (below 720px the nav and user menu move into a drop-down panel).
@@ -25,7 +43,7 @@ watch(
 async function signOut() {
   menuOpen.value = false
   await auth.logout()
-  await router.push({ name: 'login' })
+  await router.push({ name: 'login', query: { signedOut: '1' } })
 }
 </script>
 
@@ -34,9 +52,15 @@ async function signOut() {
     <RouterLink to="/" class="brand">Warhammer League</RouterLink>
 
     <nav v-if="auth.user" class="site-nav desktop-only" aria-label="Main">
-      <RouterLink to="/">Leagues</RouterLink>
+      <RouterLink to="/">My leagues</RouterLink>
+      <RouterLink
+        to="/players"
+        :class="{ current: inPlayers }"
+        :aria-current="inPlayers ? 'page' : undefined"
+      >
+        Players
+      </RouterLink>
       <RouterLink v-if="auth.canInvite" to="/invites">Invites</RouterLink>
-      <!-- League tabs (Leaderboard, Rules, Players, Matches, Admin) will go here once a league is open. -->
     </nav>
 
     <div class="header-right">
@@ -68,6 +92,16 @@ async function signOut() {
         </svg>
         <span class="theme-label">{{ themeLabel }}</span>
       </button>
+
+      <NotificationBell v-if="auth.user" />
+
+      <!-- Signed out (e.g. on an invite link): a way in for people who already have an account -->
+      <template v-if="!auth.user && route.name !== 'login'">
+        <span class="signin-hint desktop-only"
+          >Already have an account? <RouterLink :to="signInLink">Sign in</RouterLink></span
+        >
+        <RouterLink :to="signInLink" class="signin-link mobile-only">Sign in</RouterLink>
+      </template>
 
       <div v-if="auth.user" class="user-menu desktop-only">
         <span>{{ auth.user.displayName }}</span>
@@ -106,7 +140,14 @@ async function signOut() {
     <!-- Phone menu -->
     <div v-if="auth.user && menuOpen" id="mobile-menu" class="mobile-menu mobile-only">
       <nav class="mobile-nav" aria-label="Main">
-        <RouterLink to="/">Leagues</RouterLink>
+        <RouterLink to="/">My leagues</RouterLink>
+        <RouterLink
+          to="/players"
+          :class="{ current: inPlayers }"
+          :aria-current="inPlayers ? 'page' : undefined"
+        >
+          Players
+        </RouterLink>
         <RouterLink v-if="auth.canInvite" to="/invites">Invites</RouterLink>
       </nav>
       <div class="mobile-user">
@@ -277,6 +318,8 @@ a:hover {
 
 <style scoped>
 .site-header {
+  position: relative; /* the phone notification panel is placed under the header */
+  z-index: 30;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -313,7 +356,8 @@ a:hover {
   color: var(--header-text);
 }
 
-.site-nav a.router-link-exact-active {
+.site-nav a.router-link-exact-active,
+.site-nav a.current {
   color: var(--header-link-active);
   text-decoration: underline;
   text-underline-offset: 4px;
@@ -347,6 +391,22 @@ a:hover {
 .theme-toggle:hover {
   color: var(--header-text);
   border-color: var(--accent);
+}
+
+.signin-hint {
+  font-size: 0.875rem;
+  color: var(--header-link);
+}
+
+.signin-hint a,
+.signin-link {
+  color: var(--header-text);
+  font-weight: 600;
+}
+
+.signin-link {
+  font-size: 0.875rem;
+  padding: 0.5rem 0;
 }
 
 .user-menu {
@@ -417,7 +477,8 @@ a:hover {
   font-size: 1.05rem;
 }
 
-.mobile-nav a.router-link-exact-active {
+.mobile-nav a.router-link-exact-active,
+.mobile-nav a.current {
   color: var(--header-link-active);
 }
 
@@ -464,7 +525,7 @@ a:hover {
   }
 
   .header-right {
-    gap: 0.75rem;
+    gap: 0.5rem;
   }
 
   /* Icon-only theme switch; the label stays for screen readers via aria-label. */

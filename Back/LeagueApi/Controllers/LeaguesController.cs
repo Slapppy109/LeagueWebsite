@@ -1,6 +1,7 @@
 using LeagueApi.Contracts;
 using LeagueApi.Data;
 using LeagueApi.Data.Enums;
+using LeagueApi.PlayerPage;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -32,5 +33,14 @@ public class LeaguesController(LeagueDbContext db) : ControllerBase
             .ToListAsync(cancellationToken);
 
         return leagues;
+    }
+
+    /// <summary>One league with its phases (points limit, league points, K-factor, status).</summary>
+    [HttpGet("{leagueId:int}")]
+    public async Task<ActionResult<LeagueDetail>> Get(int leagueId, CancellationToken cancellationToken)
+    {
+        var data = await PlayerPageData.LoadLeagueAsync(db, leagueId, cancellationToken);
+        if (data is null) return NotFound();
+        return PlayerPageBuilder.League(data);
     }
 }

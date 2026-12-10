@@ -2,6 +2,7 @@ using LeagueApi.Auth;
 using LeagueApi.Contracts;
 using LeagueApi.Data;
 using LeagueApi.Data.Entities;
+using LeagueApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -15,7 +16,8 @@ namespace LeagueApi.Controllers;
 public class AuthController(
     LeagueDbContext db,
     UserManager<IdentityUser> userManager,
-    SignInManager<IdentityUser> signInManager) : ControllerBase
+    SignInManager<IdentityUser> signInManager,
+    LeagueInvites leagueInvites) : ControllerBase
 {
     /// <summary>
     /// Creates an account from an invite code: Identity user + Player profile, joins the invite's league (if any),
@@ -33,7 +35,8 @@ public class AuthController(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         var invite = await db.Invites.AsNoTracking().SingleOrDefaultAsync(i => i.CodeHash == codeHash, cancellationToken);
-        if (invite is null || invite.UsedAt is not null || invite.ExpiresAt <= now)
+        if (invite is null || invite.InvitedPlayerId is not null || invite.UsedAt is not null || invite.RevokedAt is not null
+            || invite.DeclinedAt is not null || invite.ExpiresAt <= now)
         {
             return InvalidInvite();
         }
@@ -43,7 +46,7 @@ public class AuthController(
 
         // Claim the invite first. The UsedAt == null condition makes this safe if two people use the same code at once.
         var claimed = await db.Invites
-            .Where(i => i.Id == invite.Id && i.UsedAt == null)
+            .Where(i => i.Id == invite.Id && i.UsedAt == null && i.RevokedAt == null)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(i => i.UsedAt, now)
                 .SetProperty(i => i.UsedByUserId, user.Id), cancellationToken);
@@ -92,6 +95,13 @@ public class AuthController(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
+        if (invite.LeagueId is int joinedLeagueId)
+        {
+            await leagueInvites.NotifyCreatorAsync(invite, LeagueInvites.AcceptedType,
+                $"{player.DisplayName} signed up and joined {await leagueInvites.LeagueNameAsync(joinedLeagueId, cancellationToken)} with your invite.",
+                cancellationToken);
+        }
+
         await signInManager.SignInAsync(user, isPersistent: true);
         return await BuildMeAsync(user.Id, isAdmin, cancellationToken);
     }
@@ -112,6 +122,7 @@ public class AuthController(
         {
             return Problem(
                 statusCode: StatusCodes.Status401Unauthorized,
+                type: "locked-out",
                 title: "Too many failed sign-in attempts. Try again in 15 minutes.");
         }
         if (!result.Succeeded)
@@ -166,7 +177,7 @@ public class AuthController(
 
     private ActionResult InvalidInvite()
     {
-        ModelState.AddModelError(nameof(RegisterRequest.InviteCode), "This invite code is invalid, already used or expired.");
+        ModelState.AddModelError(nameof(RegisterRequest.InviteCode), "This invite code is invalid, already used, revoked or expired.");
         return ValidationProblem(ModelState);
     }
 
@@ -183,5 +194,5 @@ public class AuthController(
     }
 
     private ActionResult WrongEmailOrPassword() =>
-        Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Wrong email or password.");
+        Problem(statusCode: StatusCodes.Status401Unauthorized, title: "That email and password don't match. Check them and try again.");
 }
