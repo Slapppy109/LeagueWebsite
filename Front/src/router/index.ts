@@ -9,6 +9,8 @@ declare module 'vue-router' {
     public?: boolean
     /** Signed-in users are sent to the home page instead. */
     guestOnly?: boolean
+    /** Site admins only; everyone else is sent to the home page. */
+    adminOnly?: boolean
     /** Which header section the page belongs to; 'home' is the landing page that opens your player page. */
     section?: 'players' | 'matches' | 'home'
   }
@@ -82,6 +84,20 @@ const router = createRouter({
       meta: { section: 'matches' },
     },
     {
+      // Site admins: create and delete leagues, manage accounts (roles, password reset links, delete).
+      path: '/admin',
+      name: 'admin',
+      component: () => import('@/views/AdminView.vue'),
+      meta: { adminOnly: true },
+    },
+    {
+      // Where a password reset link from the Admin page lands (works signed out).
+      path: '/reset-password',
+      name: 'reset-password',
+      component: () => import('@/views/ResetPasswordView.vue'),
+      meta: { public: true },
+    },
+    {
       path: '/invites',
       name: 'invites',
       // Players who open it see "Only league managers can send invites"; the API checks again.
@@ -100,6 +116,7 @@ router.beforeEach(async (to) => {
   if (!auth.isSignedIn) {
     return { name: 'login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
   }
+  if (to.meta.adminOnly && !auth.user?.isAdmin) return { name: 'home' }
   return true
 })
 

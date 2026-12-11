@@ -16,6 +16,7 @@ const route = useRoute()
 const NO_LEAGUE = 0 // admins can invite someone without putting them in a league
 const EXPIRY_CHOICES = [3, 7, 14, 30]
 const FILTERS = ['All', 'Waiting', 'Joined', 'Expired'] as const
+const TOTALS = ['Waiting', 'Joined', 'Expired'] as const
 type Filter = (typeof FILTERS)[number]
 const LABEL: Record<api.InviteStatus, string> = {
   Pending: 'Waiting',
@@ -375,7 +376,7 @@ async function confirmDialog() {
               Send a link
             </button>
             <button type="button" :aria-pressed="mode === 'player'" @click="pickMode('player')">
-              Invite an existing player
+              Invite someone with an account
             </button>
           </div>
           <p class="muted intro">
@@ -463,6 +464,14 @@ async function confirmDialog() {
           </div>
         </section>
 
+        <!-- Totals, as in the mockup. Expired also counts revoked and declined invites, like the filter. -->
+        <dl class="totals">
+          <div v-for="f in TOTALS" :key="f" class="total">
+            <dt>{{ f }}</dt>
+            <dd>{{ countFor(f) }}</dd>
+          </div>
+        </dl>
+
         <section class="card list-card" aria-labelledby="list-title">
           <div class="list-head">
             <h2 id="list-title">Invites</h2>
@@ -474,7 +483,7 @@ async function confirmDialog() {
                 :aria-pressed="filter === f"
                 @click="filter = f"
               >
-                {{ f }}<span v-if="f !== 'All'" class="count">{{ countFor(f) }}</span>
+                {{ f }}
               </button>
             </div>
           </div>
@@ -724,12 +733,33 @@ h2 {
   }
 }
 
-/* How many invites each filter shows, e.g. "Waiting 2". */
-.count {
-  margin-left: 0.35rem;
-  font-variant-numeric: tabular-nums;
+/* Waiting / Joined / Expired totals above the list. */
+.totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.total {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.total dt {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
   color: var(--text-muted);
-  font-weight: 400;
+}
+
+.total dd {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .form-field select {

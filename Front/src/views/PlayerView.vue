@@ -116,6 +116,10 @@ const ready = computed(
     <div v-else-if="error && !ready" class="error-banner" role="alert">{{ error }}</div>
 
     <template v-if="ready && league && summary && history && matches && rosters && painting">
+      <!-- Phones: just a way back to the list, as in the phone mockup. -->
+      <RouterLink :to="{ name: 'players', params: { leagueId: league.id } }" class="back-link hit"
+        ><span aria-hidden="true">‹</span> Players</RouterLink
+      >
       <nav class="crumbs" aria-label="Breadcrumb">
         <RouterLink :to="{ name: 'players', params: { leagueId: league.id } }" class="hit">{{
           league.name
@@ -252,15 +256,49 @@ const ready = computed(
   }
 }
 
+.back-link {
+  display: none;
+  align-self: flex-start;
+  font-size: 0.95rem;
+  color: var(--link);
+}
+
+/* Phones, as in the phone mockup: a back link instead of the breadcrumb, and the tabs as one segmented control. */
 @media (max-width: 560px) {
+  .crumbs {
+    display: none;
+  }
+
+  .back-link {
+    display: inline-block;
+  }
+
   .tabs {
-    gap: 0;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0.25rem;
+    border: none;
+    border-radius: 12px;
+    background: var(--mud-100);
   }
 
   .tabs button {
     flex: 1 1 0;
-    padding: 0.75rem 0.25rem;
+    margin: 0;
+    padding: 0.5rem 0.25rem;
+    min-height: 2.5rem;
+    border: none;
+    border-radius: 9px;
     font-size: 0.9rem;
+  }
+
+  .tabs button.active {
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  }
+
+  :root[data-theme='dark'] .tabs {
+    background: var(--night-700);
   }
 }
 </style>

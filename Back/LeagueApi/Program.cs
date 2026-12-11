@@ -40,7 +40,12 @@ builder.Services.AddIdentityCore<IdentityUser>(options =>
     })
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<LeagueDbContext>()
-    .AddSignInManager();
+    .AddSignInManager()
+    .AddDefaultTokenProviders();   // password reset links made on the Admin page (valid 1 day, used once)
+
+// Re-check each sign-in cookie against the database every minute (default 30), so an admin's changes reach people
+// quickly: a deleted account or "sign out everywhere" ends their session, and a new or removed admin role applies.
+builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.FromMinutes(1));
 
 builder.Services.ConfigureApplicationCookie(options =>
 {

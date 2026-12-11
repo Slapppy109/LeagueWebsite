@@ -465,11 +465,11 @@ public class InvitesController(
                 && i.RevokedAt == null && i.DeclinedAt == null && i.ExpiresAt > now)
             .Select(i => i.InvitedPlayerId!.Value);
 
-        // Who you know: members of the leagues you're in. Admins can pick anyone.
+        // Who you know: members of the leagues you're in. Admins can pick anyone. Never deleted accounts.
         var userId = userManager.GetUserId(User)!;
         var myLeagues = db.LeagueMembers.Where(m => m.Player.UserId == userId).Select(m => m.LeagueId);
         var rows = await db.LeagueMembers.AsNoTracking()
-            .Where(m => (IsAdmin || myLeagues.Contains(m.LeagueId)) && m.Player.UserId != userId
+            .Where(m => (IsAdmin || myLeagues.Contains(m.LeagueId)) && m.Player.UserId != userId && m.Player.DeletedAt == null
                         && !inLeague.Contains(m.PlayerId) && !waiting.Contains(m.PlayerId))
             .Select(m => new { m.PlayerId, m.Player.DisplayName, LeagueName = m.League.Name })
             .ToListAsync(cancellationToken);
@@ -477,7 +477,7 @@ public class InvitesController(
         {
             var known = rows.Select(r => r.PlayerId).ToHashSet();
             var others = await db.Players.AsNoTracking()
-                .Where(p => p.UserId != userId && !inLeague.Contains(p.Id) && !waiting.Contains(p.Id) && !known.Contains(p.Id))
+                .Where(p => p.UserId != userId && p.DeletedAt == null && !inLeague.Contains(p.Id) && !waiting.Contains(p.Id) && !known.Contains(p.Id))
                 .Select(p => new { PlayerId = p.Id, p.DisplayName, LeagueName = "" })
                 .ToListAsync(cancellationToken);
             rows.AddRange(others);

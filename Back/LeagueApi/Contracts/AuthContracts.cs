@@ -31,6 +31,21 @@ public class LoginRequest
     public bool RememberMe { get; set; } = true;
 }
 
+public class ResetPasswordRequest
+{
+    [Required, StringLength(450)]
+    public string UserId { get; set; } = "";
+
+    [Required, StringLength(2000)]
+    public string Token { get; set; } = "";
+
+    /// <summary>Minimum length (10) is checked by Identity's password rules.</summary>
+    [Required, StringLength(128)]
+    public string Password { get; set; } = "";
+}
+
+public record PasswordResetDone(string Email);
+
 /// <summary>The signed-in user, returned by /api/auth/me, login and register.</summary>
 public record MeResponse(int PlayerId, string DisplayName, string Email, bool IsAdmin, List<MyLeague> Leagues);
 

@@ -272,6 +272,11 @@ h1 {
   gap: 0.25rem 0.6rem;
 }
 
+/* The table cell shrinks to its content, so a wrapping row would put each item on its own line. */
+.players-table .who {
+  flex-wrap: nowrap;
+}
+
 .avatar {
   width: 2rem;
   height: 2rem;

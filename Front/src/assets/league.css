@@ -78,32 +78,46 @@
 }
 
 /* ---- Game results ----
- * A win should catch the eye more than a loss: wins are a filled pill, losses a quiet grey one, draws outlined.
+ * Same tinted pills as the canvas mockups: win sea blue, loss rust, draw grey, win by default martian orange.
  * (The pill-win / pill-loss colours above are for statuses such as Unlocked or Accepted.) */
 .result-win {
-  background: var(--sea-700);
-  color: #ffffff;
+  background: var(--sea-100);
+  color: var(--sea-700);
 }
 
 .result-loss {
+  background: var(--rust-100);
+  color: var(--rust-700);
+}
+
+.result-draw {
   background: var(--mud-100);
   color: var(--mud-700);
 }
 
-.result-draw {
-  background: transparent;
-  color: var(--text-muted);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
+.result-default {
+  background: var(--martian-100);
+  color: var(--martian-800);
 }
 
 :root[data-theme='dark'] .result-win {
-  background: var(--sea-200);
-  color: var(--sea-900);
+  background: var(--sea-800);
+  color: var(--sea-100);
 }
 
 :root[data-theme='dark'] .result-loss {
+  background: var(--rust-900);
+  color: var(--rust-200);
+}
+
+:root[data-theme='dark'] .result-draw {
   background: var(--night-700);
-  color: var(--mud-300);
+  color: var(--mud-200);
+}
+
+:root[data-theme='dark'] .result-default {
+  background: var(--martian-900);
+  color: var(--martian-200);
 }
 
 /* ---- Tap targets ----

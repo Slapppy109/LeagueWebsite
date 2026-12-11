@@ -9,7 +9,7 @@ const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 
-const email = ref('')
+const email = ref(typeof route.query.email === 'string' ? route.query.email : '') // prefilled after a password reset
 const password = ref('')
 const rememberMe = ref(true)
 const showPassword = ref(false)
@@ -28,9 +28,11 @@ watch(email, () => {
 const banner = computed(() =>
   route.query.signedOut
     ? "You've signed out."
-    : typeof route.query.redirect === 'string'
-      ? "Sign in to see that page. You'll go straight back to it."
-      : '',
+    : route.query.reset
+      ? 'Your password is changed. Sign in with the new one.'
+      : typeof route.query.redirect === 'string'
+        ? "Sign in to see that page. You'll go straight back to it."
+        : '',
 )
 
 const emailError = computed(() =>
@@ -119,9 +121,7 @@ async function submit() {
           {{ submitting ? 'Signing in…' : 'Sign in' }}
         </button>
       </form>
-      <p class="forgot muted">
-        Forgot your password? Ask your league manager or the site admin to reset it.
-      </p>
+      <p class="forgot muted">Forgot your password? Ask a site admin to send you a reset link.</p>
     </section>
   </div>
 </template>

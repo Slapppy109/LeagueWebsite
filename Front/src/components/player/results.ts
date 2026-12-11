@@ -6,9 +6,9 @@ export function resultText(result: 'W' | 'L' | 'D' | null, noShow: boolean): str
   return result === 'W' ? 'Win' : result === 'L' ? 'Loss' : result === 'D' ? 'Draw' : ''
 }
 
-/** CSS class for the result pill: wins are filled, losses quiet, draws outlined (see league.css). */
+/** CSS class for the result pill, coloured as in the canvas mockups (see league.css). */
 export function resultPill(result: 'W' | 'L' | 'D' | null, noShow: boolean): string {
-  if (noShow) return result === 'W' ? 'result-win' : 'result-loss'
+  if (noShow) return result === 'W' ? 'result-default' : 'result-loss'
   return result === 'W' ? 'result-win' : result === 'L' ? 'result-loss' : 'result-draw'
 }
 

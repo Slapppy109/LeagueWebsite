@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { getMyLeagues } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useLeagueStore } from '@/stores/league'
@@ -22,9 +22,20 @@ const auth = useAuthStore()
 const message = ref('Loading…')
 const leagueStore = useLeagueStore()
 
+// If you click elsewhere while your leagues load (e.g. right after signing in), don't pull you back. The flag is
+// set as soon as that navigation starts, while it may still be waiting on its guards.
+let left = false
+onBeforeRouteLeave(() => {
+  left = true
+})
+onBeforeUnmount(() => {
+  left = true
+})
+
 onMounted(async () => {
   try {
     const mine = await getMyLeagues()
+    if (left) return
     // Most recent start first; a league that's running beats one that hasn't started yet.
     const newest = (list: typeof mine.active) =>
       [...list].sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))[0]

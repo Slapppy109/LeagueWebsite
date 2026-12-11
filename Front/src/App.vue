@@ -98,6 +98,7 @@ async function signOut() {
         Matches
       </RouterLink>
       <RouterLink v-if="auth.canInvite" to="/invites">Invites</RouterLink>
+      <RouterLink v-if="auth.user.isAdmin" to="/admin">Admin</RouterLink>
     </nav>
 
     <div class="header-right">
@@ -194,6 +195,7 @@ async function signOut() {
           Matches
         </RouterLink>
         <RouterLink v-if="auth.canInvite" to="/invites">Invites</RouterLink>
+        <RouterLink v-if="auth.user.isAdmin" to="/admin">Admin</RouterLink>
       </nav>
       <div class="mobile-user">
         <span>

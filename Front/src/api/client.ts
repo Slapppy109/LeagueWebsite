@@ -764,3 +764,71 @@ export interface MyLeagues {
 }
 
 export const getMyLeagues = () => apiGet<MyLeagues>('/me/leagues')
+
+// ---------- Admin (site admins only) ----------
+
+/** A league on the Admin page. endDate: the league's own, else its last phase's. */
+export interface AdminLeague {
+  id: number
+  name: string
+  status: LeagueStatus
+  startDate: string | null
+  endDate: string | null
+  playerCount: number
+  managers: string[]
+  phaseCount: number
+  currentPhaseNumber: number | null
+}
+
+export interface AdminPlayerLeague {
+  leagueId: number
+  name: string
+  status: LeagueStatus
+  role: MemberRole
+}
+
+/** An account on the Admin page (deleted accounts aren't listed). */
+export interface AdminPlayer {
+  id: number
+  displayName: string
+  email: string
+  isAdmin: boolean
+  isYou: boolean
+  joinedAt: string
+  lastSignInAt: string | null
+  leagues: AdminPlayerLeague[]
+}
+
+export interface CreateLeagueRequest {
+  name: string
+  gameSystem: string
+  startDate: string | null
+  startingElo: number
+  managerPlayerId: number | null
+  /** Points limit of each phase, in order. */
+  phasePoints: number[]
+}
+
+/** url is a site path ("/reset-password?…"); shown once. */
+export interface PasswordResetLink {
+  url: string
+  expiresAt: string
+  signedOut: boolean
+}
+
+export const getAdminLeagues = () => apiGet<AdminLeague[]>('/admin/leagues')
+export const createLeague = (request: CreateLeagueRequest) =>
+  apiPost<AdminLeague>('/admin/leagues', request)
+export const deleteLeague = (id: number) => apiDelete(`/admin/leagues/${id}`)
+export const getAdminPlayers = () => apiGet<AdminPlayer[]>('/admin/players')
+export const setSiteAdmin = (playerId: number, isAdmin: boolean) =>
+  apiPut<AdminPlayer>(`/admin/players/${playerId}/admin`, { isAdmin })
+export const setLeagueRole = (playerId: number, leagueId: number, role: MemberRole) =>
+  apiPut<AdminPlayer>(`/admin/players/${playerId}/leagues/${leagueId}/role`, { role })
+export const createPasswordReset = (playerId: number, signOutEverywhere: boolean) =>
+  apiPost<PasswordResetLink>(`/admin/players/${playerId}/password-reset`, { signOutEverywhere })
+export const deletePlayer = (playerId: number) => apiDelete(`/admin/players/${playerId}`)
+
+/** From a reset link: sets the new password. Returns the account's email for signing in. */
+export const resetPassword = (userId: string, token: string, password: string) =>
+  apiPost<{ email: string }>('/auth/reset-password', { userId, token, password })

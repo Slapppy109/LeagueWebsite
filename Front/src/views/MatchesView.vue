@@ -487,7 +487,7 @@ h1 {
   gap: 0.6rem;
   padding: 0.5rem 0.75rem;
   border-radius: 10px;
-  background: var(--surface-sunken);
+  background: var(--surface);
   border: 1px solid var(--border);
   line-height: 1.3;
 }
@@ -581,7 +581,7 @@ h1 {
   align-items: center;
   gap: 0.6rem;
   padding: 0.5rem 1.25rem;
-  background: var(--surface-sunken);
+  background: var(--surface);
   border: none;
   border-bottom: 1px solid var(--border);
   color: var(--text);

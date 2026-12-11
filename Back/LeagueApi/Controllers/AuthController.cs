@@ -71,7 +71,7 @@ public class AuthController(
             }
         }
 
-        var player = new Player { UserId = user.Id, DisplayName = request.DisplayName.Trim(), CreatedAt = now };
+        var player = new Player { UserId = user.Id, DisplayName = request.DisplayName.Trim(), CreatedAt = now, LastSignInAt = now };
         db.Players.Add(player);
 
         if (invite.LeagueId is int leagueId)
@@ -130,8 +130,41 @@ public class AuthController(
             return WrongEmailOrPassword();
         }
 
+        // For the Admin page's "Last signed in".
+        await db.Players.Where(p => p.UserId == user.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.LastSignInAt, DateTime.UtcNow), cancellationToken);
+
         var isAdmin = await userManager.IsInRoleAsync(user, Roles.Admin);
         return await BuildMeAsync(user.Id, isAdmin, cancellationToken);
+    }
+
+    /// <summary>
+    /// Sets a new password from a reset link an admin made on the Admin page. The link works once (the token is tied
+    /// to the account's security stamp, which changes here) and for one day. Returns the email so the page can offer
+    /// to sign in.
+    /// </summary>
+    [HttpPost("reset-password")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
+    public async Task<ActionResult<PasswordResetDone>> ResetPassword(ResetPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var user = await userManager.FindByIdAsync(request.UserId);
+        var deleted = user is null || await db.Players.AnyAsync(p => p.UserId == user.Id && p.DeletedAt != null, cancellationToken);
+        if (user is null || deleted)
+        {
+            return InvalidResetLink();
+        }
+
+        var result = await userManager.ResetPasswordAsync(user, request.Token, request.Password);
+        if (!result.Succeeded)
+        {
+            return result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.InvalidToken)) ? InvalidResetLink() : IdentityErrors(result);
+        }
+
+        // A fresh start: clear any lockout from wrong guesses.
+        await userManager.ResetAccessFailedCountAsync(user);
+        await userManager.SetLockoutEndDateAsync(user, null);
+        return new PasswordResetDone(user.Email ?? "");
     }
 
     [HttpPost("logout")]
@@ -192,6 +225,10 @@ public class AuthController(
         }
         return ValidationProblem(ModelState);
     }
+
+    private ActionResult InvalidResetLink() =>
+        Problem(statusCode: StatusCodes.Status400BadRequest, type: "invalid-reset-link",
+            title: "This reset link has expired, was already used, or isn't valid. Ask a site admin for a new one.");
 
     private ActionResult WrongEmailOrPassword() =>
         Problem(statusCode: StatusCodes.Status401Unauthorized, title: "That email and password don't match. Check them and try again.");

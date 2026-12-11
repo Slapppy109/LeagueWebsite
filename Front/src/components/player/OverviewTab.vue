@@ -23,6 +23,13 @@ const matchesById = computed(
 const glance = computed(() => props.summary.atAGlance)
 const rosterLabel = computed(() => (glance.value.roster.canEdit ? 'Unlocked' : 'Locked'))
 const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
+
+/** The letter in the phone list's result circle: W, L, D, W* for a win by default, or … while unconfirmed. */
+function resultLetter(m: MatchRow): string {
+  if (m.status === 'AwaitingConfirmation' || m.status === 'Disputed') return '…'
+  if (m.noShow) return m.result === 'W' ? 'W*' : 'L'
+  return m.result
+}
 </script>
 
 <template>
@@ -32,7 +39,7 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
         <h2>Elo history</h2>
         <span class="card-note"
           ><span class="hint-hover">Hover</span><span class="hint-touch">Tap</span> a game for
-          details · No-shows don't change Elo</span
+          details<span class="wide-note"> · No-shows don't change Elo</span></span
         >
       </div>
       <EloChart
@@ -55,11 +62,43 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
             class="link-button"
             @click="emit('showMatches')"
           >
-            All {{ allRows.length }} matches
+            <span class="wide-note">All {{ allRows.length }} matches</span
+            ><span class="phone-note">See all</span>
           </button>
         </div>
         <p v-if="!recent.length" class="muted">No games yet.</p>
-        <div v-else class="table-scroll">
+        <!-- Phones: one line per game with the result as a letter, as in the phone mockup. -->
+        <ul v-if="recent.length" class="recent-phone">
+          <li v-for="m in recent" :key="m.matchId">
+            <span class="result-dot" :class="rowLabel(m).pill" :title="rowLabel(m).text">{{
+              resultLetter(m)
+            }}</span>
+            <span class="middle">
+              <RouterLink
+                class="opp hit"
+                :to="{
+                  name: 'player',
+                  params: { leagueId: league.id, playerId: m.opponentId },
+                }"
+                >{{ m.opponentName }}</RouterLink
+              >
+              <span class="muted small"
+                >{{ shortDate(m.playedAt) }} · {{ m.myVp }}–{{ m.opponentVp }} VP</span
+              >
+            </span>
+            <span class="right">
+              <span
+                class="elo"
+                :class="m.eloDelta == null ? 'muted' : m.eloDelta >= 0 ? 'up' : 'down'"
+                >{{ m.eloDelta == null ? '—' : eloChange(m.eloDelta) }}</span
+              >
+              <span v-if="m.leaguePoints != null" class="muted small"
+                >+{{ m.leaguePoints }} LP</span
+              >
+            </span>
+          </li>
+        </ul>
+        <div v-if="recent.length" class="table-scroll recent-wide">
           <table class="data-table recent">
             <tbody>
               <tr v-for="m in recent" :key="m.matchId">
@@ -109,13 +148,15 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
             <dt>List</dt>
             <dd>
               <template v-if="glance.listPoints != null">
-                {{ armyLine(summary.faction, summary.forceDisposition) }} ·
-                {{ glance.listPoints }} /
-                {{ glance.pointsLimit }}
+                <span class="wide-note"
+                  >{{ armyLine(summary.faction, summary.forceDisposition) }} · </span
+                >{{ glance.listPoints }} / {{ glance.pointsLimit }}
               </template>
               <template v-else>No roster yet</template>
             </dd>
-            <dt>Painting ({{ phaseName }})</dt>
+            <dt>
+              Painting<span class="wide-note"> ({{ phaseName }})</span>
+            </dt>
             <dd>
               {{ glance.paintStatus }}
               <button
@@ -128,7 +169,10 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
               </button>
             </dd>
             <dt>Paint points</dt>
-            <dd>{{ glance.paintPointsEarned }} of {{ glance.paintPointsMax }} so far</dd>
+            <dd>
+              {{ glance.paintPointsEarned }} of {{ glance.paintPointsMax
+              }}<span class="wide-note"> so far</span>
+            </dd>
           </dl>
         </section>
 
@@ -260,55 +304,90 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
   }
 }
 
-/* Phones: each game becomes two lines (date and opponent, then result, score and Elo) instead of a wide table. */
+/* ---- Phone list of recent games (hidden on wider screens, where the table shows) ---- */
+.recent-phone,
+.phone-note {
+  display: none;
+}
+
+.recent-phone {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.recent-phone li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.result-dot {
+  width: 2.25rem;
+  height: 2.25rem;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.recent-phone .middle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.recent-phone .opp {
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-phone .right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.recent-phone .elo {
+  font-weight: 700;
+}
+
+/* Phones, as in the phone mockup: the game list instead of the table, short labels, and At a glance values
+ * on the right. */
 @media (max-width: 720px) {
-  .recent,
-  .recent tbody {
+  .recent-phone,
+  .phone-note {
     display: block;
   }
 
-  .recent tr {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-    grid-template-areas:
-      'date who who who'
-      'result result vp elo';
-    align-items: center;
-    gap: 0.35rem 0.75rem;
-    padding: 0.6rem 0;
-    border-bottom: 1px solid var(--border);
+  .phone-note {
+    display: inline;
   }
 
-  .recent tr:last-child {
-    border-bottom: none;
+  .recent-wide,
+  .wide-note {
+    display: none;
   }
 
-  .recent td {
-    display: block;
-    padding: 0;
-    border: none;
+  .glance dd {
+    justify-self: end;
+    text-align: right;
   }
 
-  .recent .date {
-    grid-area: date;
-  }
-
-  .recent .who {
-    grid-area: who;
-    min-width: 0;
-  }
-
-  .recent .result {
-    grid-area: result;
-  }
-
-  .recent .vp {
-    grid-area: vp;
-  }
-
-  .recent .elo {
-    grid-area: elo;
-    min-width: 3rem;
+  .glance dd.reason {
+    justify-self: start;
+    text-align: left;
   }
 }
 </style>

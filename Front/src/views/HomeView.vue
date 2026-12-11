@@ -712,8 +712,12 @@ h3 a:hover {
 .stat dt {
   font-size: 0.7rem;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--text-muted);
+  /* One line, as in the mockup: "League points" no longer wraps in a narrow tile. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .stat dd {
@@ -980,6 +984,49 @@ h3 a:hover {
   .stat dt {
     font-size: 0.62rem;
     letter-spacing: 0.04em;
+  }
+
+  /* As in the phone mockup: rank in a dark tile, points in a tinted one, like the player card. */
+  .stat:nth-child(1) {
+    background: var(--asphalt-500);
+  }
+
+  .stat:nth-child(1) dt {
+    color: var(--mud-200);
+  }
+
+  .stat:nth-child(1) dd {
+    color: #ffffff;
+  }
+
+  :root[data-theme='dark'] .stat:nth-child(1) {
+    background: var(--mud-100);
+  }
+
+  :root[data-theme='dark'] .stat:nth-child(1) dt {
+    color: var(--mud-700);
+  }
+
+  :root[data-theme='dark'] .stat:nth-child(1) dd {
+    color: var(--asphalt-500);
+  }
+
+  .stat:nth-child(2) {
+    background: var(--martian-100);
+  }
+
+  .stat:nth-child(2) dt,
+  .stat:nth-child(2) dd {
+    color: var(--martian-800);
+  }
+
+  :root[data-theme='dark'] .stat:nth-child(2) {
+    background: var(--martian-900);
+  }
+
+  :root[data-theme='dark'] .stat:nth-child(2) dt,
+  :root[data-theme='dark'] .stat:nth-child(2) dd {
+    color: var(--martian-200);
   }
 
   .value {
