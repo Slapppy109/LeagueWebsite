@@ -117,11 +117,13 @@ const ready = computed(
 
     <template v-if="ready && league && summary && history && matches && rosters && painting">
       <nav class="crumbs" aria-label="Breadcrumb">
-        <RouterLink :to="{ name: 'players', params: { leagueId: league.id } }">{{
+        <RouterLink :to="{ name: 'players', params: { leagueId: league.id } }" class="hit">{{
           league.name
         }}</RouterLink>
         <span aria-hidden="true"> › </span>
-        <RouterLink :to="{ name: 'players', params: { leagueId: league.id } }">Players</RouterLink>
+        <RouterLink :to="{ name: 'players', params: { leagueId: league.id } }" class="hit"
+          >Players</RouterLink
+        >
         <span aria-hidden="true"> › </span>
         <span aria-current="page">{{ summary.displayName }}</span>
       </nav>
@@ -235,5 +237,30 @@ const ready = computed(
 
 .error-banner {
   margin: 0;
+}
+
+/* Phones: the four tabs share the width, so none is cut off at the edge. */
+/* Phones: the tabs stay on screen (under the sticky header) while you scroll a long tab. */
+@media (max-width: 720px) {
+  .tabs {
+    position: sticky;
+    top: var(--header-height, 0px);
+    z-index: 20;
+    margin: 0 -1rem;
+    padding: 0 1rem;
+    background: var(--bg);
+  }
+}
+
+@media (max-width: 560px) {
+  .tabs {
+    gap: 0;
+  }
+
+  .tabs button {
+    flex: 1 1 0;
+    padding: 0.75rem 0.25rem;
+    font-size: 0.9rem;
+  }
 }
 </style>

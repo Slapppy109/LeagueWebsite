@@ -3,7 +3,15 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import * as api from '@/api/client'
 import LeagueSelector from '@/components/LeagueSelector.vue'
-import { dateRange, dayOnly, elo, initials } from '@/utils/format'
+import {
+  anyDraws,
+  armyLine,
+  elo,
+  initials,
+  leagueSubLine,
+  recordLabel,
+  recordText,
+} from '@/utils/format'
 
 // Everyone in a league, ranked by league points, with a switcher for your other leagues in the corner.
 // A finished league shows its final standings and the champion.
@@ -12,7 +20,7 @@ const leagueId = computed(() => Number(route.params.leagueId))
 
 const league = ref<api.LeagueDetail | null>(null)
 const players = ref<api.PlayerListItem[]>([])
-const mine = ref<api.MyLeagues>({ active: [], archived: [] })
+const mine = ref<api.MyLeagues>({ active: [], archived: [], managed: [] })
 const loading = ref(true)
 const error = ref('')
 
@@ -43,22 +51,14 @@ watch(
 )
 
 const finished = computed(() => league.value?.status === 'Finished')
-const phase = computed(() =>
-  league.value?.phases.find((p) => p.id === league.value?.currentPhaseId),
-)
-const currentSub = computed(() => {
-  const l = league.value
-  if (!l) return ''
-  if (finished.value) return dateRange(l.startDate, l.endDate ?? l.phases.at(-1)?.endDate ?? null)
-  if (phase.value)
-    return `Phase ${phase.value.phaseNumber} · ${phase.value.pointsLimit} pts · started ${dayOnly(l.startDate)}`
-  return l.status === 'Draft' ? 'Starting soon' : `Started ${dayOnly(l.startDate)}`
-})
+const currentSub = computed(() => (league.value ? leagueSubLine(league.value) : ''))
 const countLine = computed(
   () =>
     `${players.value.length} ${finished.value ? 'players' : 'active players'} · ranked by league points`,
 )
-const record = (p: api.PlayerListItem) => `${p.record.wins}–${p.record.losses}–${p.record.draws}`
+// The draw column only appears once someone in the league has drawn; then everyone's record shows it.
+const showDraws = computed(() => anyDraws(players.value.map((p) => p.record)))
+const record = (p: api.PlayerListItem) => recordText(p.record, showDraws.value)
 const isChampion = (p: api.PlayerListItem) => finished.value && p.position === 1
 const playerLink = (p: api.PlayerListItem) => ({
   name: 'player',
@@ -114,7 +114,7 @@ const playerLink = (p: api.PlayerListItem) => ({
                 <th>Faction</th>
                 <th class="num">Elo</th>
                 <th class="num">League points</th>
-                <th class="num">W–L–D</th>
+                <th class="num">{{ recordLabel(showDraws) }}</th>
               </tr>
             </thead>
             <tbody>
@@ -131,7 +131,9 @@ const playerLink = (p: api.PlayerListItem) => ({
                     <span v-if="isChampion(p)" class="pill pill-warn">Champion</span>
                   </span>
                 </td>
-                <td class="muted">{{ p.faction ?? '—' }}</td>
+                <td class="muted">
+                  {{ armyLine(p.faction, p.forceDisposition) || 'No roster yet' }}
+                </td>
                 <td class="num">{{ elo(p.elo) }}</td>
                 <td class="num">
                   <strong>{{ p.leaguePoints }}</strong>
@@ -149,12 +151,17 @@ const playerLink = (p: api.PlayerListItem) => ({
             <span class="avatar" aria-hidden="true">{{ initials(p.displayName) }}</span>
             <span class="middle">
               <span class="who">
-                <RouterLink :to="playerLink(p)" class="name">{{ p.displayName }}</RouterLink>
+                <RouterLink :to="playerLink(p)" class="name row-link">{{
+                  p.displayName
+                }}</RouterLink>
                 <span v-if="p.isMe" class="muted small">(you)</span>
                 <span v-if="p.role === 'Manager'" class="pill pill-warn">Manager</span>
                 <span v-if="isChampion(p)" class="pill pill-warn">Champion</span>
               </span>
-              <span class="muted small">{{ p.faction ?? '—' }} · {{ record(p) }}</span>
+              <span class="muted small"
+                >{{ armyLine(p.faction, p.forceDisposition) || 'No roster yet' }} ·
+                <span class="record">{{ record(p) }}</span></span
+              >
             </span>
             <span class="right">
               <strong>{{ p.leaguePoints }} LP</strong>
@@ -250,6 +257,14 @@ h1 {
   width: 3rem;
 }
 
+/* The player column takes only the room its names need, so the faction sits right next to it. */
+.players-table th:nth-child(2),
+.players-table td:nth-child(2) {
+  width: 1%;
+  white-space: nowrap;
+  padding-right: 2.5rem;
+}
+
 .who {
   display: flex;
   flex-wrap: wrap;
@@ -306,6 +321,18 @@ h1 {
   gap: 0.75rem;
   padding: 0.7rem 0.875rem;
   border-top: 1px solid var(--border);
+  position: relative; /* the name link covers the whole row (see .row-link) */
+}
+
+/* The player's name stretches its tap area over the whole row, so tapping anywhere on it opens the player. */
+.row-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.phone li:active {
+  background: var(--accent-soft);
 }
 
 .rank-num {
@@ -320,6 +347,11 @@ h1 {
   flex-direction: column;
   flex: 1;
   min-width: 0;
+}
+
+/* A record like 9–2–0 never breaks across lines. */
+.record {
+  white-space: nowrap;
 }
 
 .right {

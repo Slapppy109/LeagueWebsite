@@ -119,8 +119,9 @@ public class InvitesController(
         var invites = db.Invites.AsNoTracking();
         if (!IsAdmin)
         {
+            // Invites with no league (leagueId=0) are admins' only, like creating them.
             var managed = await GetManagedLeagueIdsAsync(cancellationToken);
-            if (managed.Count == 0 || (leagueId is int id && id != 0 && !managed.Contains(id)))
+            if (managed.Count == 0 || leagueId == 0 || (leagueId is int id && !managed.Contains(id)))
             {
                 return Forbid();
             }

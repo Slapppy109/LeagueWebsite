@@ -4,15 +4,32 @@ import { RouterLink, useRoute } from 'vue-router'
 import type { MyLeagues } from '@/api/client'
 import { dateRange, dayOnly } from '@/utils/format'
 
-// League switcher for the Players page. Active leagues first (most recent start at the top), then finished
-// leagues in grey with a flag and a "Finished" badge. Each choice is a link to that league's Players page.
-const props = defineProps<{
-  mine: MyLeagues
-  currentId: number
-  /** Shown on the button when you're looking at a league you're not in. */
-  currentName: string
-  currentSub: string
-}>()
+// League switcher for the Players and Matches pages. Active leagues first (most recent start at the top), then
+// finished leagues in grey with a flag and a "Finished" badge. Each choice links to the same page for that league.
+// Site admins also see the leagues they manage without playing in them (an admin manages every league).
+// The Invites page uses it too: limited to the leagues you can invite to, plus "No league" for admins.
+export interface ExtraChoice {
+  id: number
+  name: string
+  sub: string
+}
+const props = withDefaults(
+  defineProps<{
+    mine: MyLeagues
+    currentId: number
+    /** Shown on the button. Leave out to use the chosen league's own name and line from the list. */
+    currentName?: string
+    currentSub?: string
+    /** The page each choice opens: Players or Matches for that league, or Invites with ?league=. */
+    routeName?: 'players' | 'matches' | 'invites'
+    /** Only these leagues are offered (e.g. the ones you can invite to). Leave out for all of yours. */
+    allowed?: number[]
+    /** One more choice under the leagues, e.g. "No league (site access only)" on Invites. */
+    extra?: ExtraChoice | null
+  }>(),
+  { routeName: 'players', currentName: '', currentSub: '', allowed: undefined, extra: null },
+)
+const offered = (id: number) => !props.allowed || props.allowed.includes(id)
 
 const route = useRoute()
 const open = ref(false)
@@ -20,8 +37,16 @@ const root = ref<HTMLElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 
+const managedRunning = computed(() =>
+  (props.mine.managed ?? []).filter((l) => l.status !== 'Finished'),
+)
+const managedFinished = computed(() =>
+  (props.mine.managed ?? []).filter((l) => l.status === 'Finished'),
+)
+
 const active = computed(() =>
-  [...props.mine.active]
+  [...props.mine.active, ...managedRunning.value]
+    .filter((l) => offered(l.leagueId))
     .sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))
     .map((l) => ({
       id: l.leagueId,
@@ -34,14 +59,29 @@ const active = computed(() =>
     })),
 )
 const finished = computed(() =>
-  props.mine.archived.map((l) => ({
-    id: l.leagueId,
-    name: l.name,
-    sub: dateRange(l.startDate, l.endDate),
-  })),
+  [...props.mine.archived, ...managedFinished.value]
+    .filter((l) => offered(l.leagueId))
+    .sort((a, b) => (b.endDate ?? '').localeCompare(a.endDate ?? ''))
+    .map((l) => ({
+      id: l.leagueId,
+      name: l.name,
+      sub: dateRange(l.startDate, l.endDate),
+    })),
 )
 
-const to = (id: number) => ({ name: 'players', params: { leagueId: id } })
+const to = (id: number) =>
+  props.routeName === 'invites'
+    ? { name: 'invites', query: { league: String(id) } }
+    : { name: props.routeName, params: { leagueId: id } }
+
+// The button: the chosen league's name and line, unless the page passes its own.
+const chosen = computed(() =>
+  [...active.value, ...finished.value, ...(props.extra ? [props.extra] : [])].find(
+    (l) => l.id === props.currentId,
+  ),
+)
+const buttonName = computed(() => props.currentName || chosen.value?.name || '')
+const buttonSub = computed(() => props.currentSub || chosen.value?.sub || '')
 
 async function toggle() {
   open.value = !open.value
@@ -98,8 +138,8 @@ watch(
       @click="toggle"
     >
       <span class="text">
-        <span id="league-current" class="name">{{ currentName }}</span>
-        <span class="sub">{{ currentSub }}</span>
+        <span id="league-current" class="name">{{ buttonName }}</span>
+        <span class="sub">{{ buttonSub }}</span>
       </span>
       <svg
         viewBox="0 0 16 16"
@@ -187,6 +227,40 @@ watch(
                 <span class="pill finished-pill">Finished</span>
                 <svg
                   v-if="l.id === currentId"
+                  viewBox="0 0 16 16"
+                  width="16"
+                  height="16"
+                  aria-hidden="true"
+                  class="check"
+                >
+                  <path
+                    d="M3 8.5l3.2 3L13 4.5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </RouterLink>
+            </li>
+          </ul>
+        </template>
+        <template v-if="extra">
+          <hr />
+          <ul>
+            <li>
+              <RouterLink
+                :to="to(extra.id)"
+                class="option"
+                :aria-current="extra.id === currentId ? 'page' : undefined"
+              >
+                <span class="text">
+                  <span class="name">{{ extra.name }}</span>
+                  <span class="sub">{{ extra.sub }}</span>
+                </span>
+                <svg
+                  v-if="extra.id === currentId"
                   viewBox="0 0 16 16"
                   width="16"
                   height="16"

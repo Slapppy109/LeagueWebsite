@@ -22,6 +22,7 @@ public class LeagueDbContext(DbContextOptions<LeagueDbContext> options) : Identi
     public DbSet<LeagueRule> LeagueRules => Set<LeagueRule>();
     public DbSet<Invite> Invites => Set<Invite>();
     public DbSet<Match> Matches => Set<Match>();
+    public DbSet<PhaseRound> PhaseRounds => Set<PhaseRound>();
     public DbSet<MatchArmy> MatchArmies => Set<MatchArmy>();
     public DbSet<RatingHistoryEntry> RatingHistory => Set<RatingHistoryEntry>();
     public DbSet<PhaseRoster> PhaseRosters => Set<PhaseRoster>();

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { EloHistory, LeagueDetail, MatchRow, PlayerMatches, PlayerSummary } from '@/api/client'
-import { shortDate, signed } from '@/utils/format'
+import { armyLine, eloChange, shortDate, signed } from '@/utils/format'
 import EloChart from './EloChart.vue'
 import { rowLabel } from './results'
 
@@ -30,7 +30,10 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
     <section class="card">
       <div class="card-head">
         <h2>Elo history</h2>
-        <span class="card-note">Hover a game for details · No-shows don't change Elo</span>
+        <span class="card-note"
+          ><span class="hint-hover">Hover</span><span class="hint-touch">Tap</span> a game for
+          details · No-shows don't change Elo</span
+        >
       </div>
       <EloChart
         v-if="history.points.length > 1"
@@ -57,12 +60,13 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
         </div>
         <p v-if="!recent.length" class="muted">No games yet.</p>
         <div v-else class="table-scroll">
-          <table class="data-table">
+          <table class="data-table recent">
             <tbody>
               <tr v-for="m in recent" :key="m.matchId">
                 <td class="date">{{ shortDate(m.playedAt) }}</td>
-                <td>
+                <td class="who">
                   <RouterLink
+                    class="hit"
                     :to="{
                       name: 'player',
                       params: { leagueId: league.id, playerId: m.opponentId },
@@ -70,17 +74,19 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
                   >
                     {{ m.opponentName }}
                   </RouterLink>
-                  <span v-if="m.opponentFaction" class="muted"> · {{ m.opponentFaction }}</span>
+                  <span v-if="m.opponentFaction" class="muted">
+                    · {{ armyLine(m.opponentFaction, m.opponentDisposition) }}</span
+                  >
                 </td>
-                <td>
+                <td class="result">
                   <span class="pill" :class="rowLabel(m).pill">{{ rowLabel(m).text }}</span>
                 </td>
-                <td class="num">{{ m.myVp }}–{{ m.opponentVp }}</td>
+                <td class="num vp">{{ m.myVp }}–{{ m.opponentVp }}</td>
                 <td
-                  class="num"
+                  class="num elo"
                   :class="m.eloDelta == null ? 'muted' : m.eloDelta >= 0 ? 'up' : 'down'"
                 >
-                  {{ m.eloDelta == null ? '—' : signed(m.eloDelta) }}
+                  {{ m.eloDelta == null ? '—' : eloChange(m.eloDelta) }}
                 </td>
               </tr>
             </tbody>
@@ -97,12 +103,15 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
               <span class="pill" :class="glance.roster.canEdit ? 'pill-win' : 'pill-draw'">{{
                 rosterLabel
               }}</span>
-              <span v-if="summary.isMe" class="reason">{{ glance.roster.reason }}</span>
             </dd>
+            <!-- The reason gets the full width, so it doesn't wrap word by word beside the label. -->
+            <dd v-if="summary.isMe" class="reason">{{ glance.roster.reason }}</dd>
             <dt>List</dt>
             <dd>
               <template v-if="glance.listPoints != null">
-                {{ summary.faction }} · {{ glance.listPoints }} / {{ glance.pointsLimit }}
+                {{ armyLine(summary.faction, summary.forceDisposition) }} ·
+                {{ glance.listPoints }} /
+                {{ glance.pointsLimit }}
               </template>
               <template v-else>No roster yet</template>
             </dd>
@@ -123,9 +132,9 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
           </dl>
         </section>
 
-        <section class="card">
+        <!-- Only shown when there is an adjustment. -->
+        <section v-if="summary.adjustments.length" class="card">
           <h2 class="side-title">Point adjustments</h2>
-          <p v-if="!summary.adjustments.length" class="muted">None.</p>
           <div v-for="a in summary.adjustments" :key="a.id" class="adjustment">
             <div>
               <div class="adj-reason">{{ a.reason }}</div>
@@ -154,7 +163,7 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
 
 .columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 21rem;
+  grid-template-columns: minmax(0, 1fr) 23rem;
   gap: 1rem;
   align-items: start;
 }
@@ -196,11 +205,26 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
   font-size: 0.85rem;
 }
 
-.reason {
-  display: block;
+.glance .reason {
+  grid-column: 1 / -1;
+  margin-top: -0.35rem;
   font-size: 0.8rem;
   color: var(--text-muted);
-  margin-top: 0.15rem;
+}
+
+/* "Hover" with a mouse, "Tap" on a touch screen. */
+.hint-touch {
+  display: none;
+}
+
+@media (hover: none) {
+  .hint-hover {
+    display: none;
+  }
+
+  .hint-touch {
+    display: inline;
+  }
 }
 
 .adjustment {
@@ -233,6 +257,58 @@ const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
 @media (max-width: 900px) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phones: each game becomes two lines (date and opponent, then result, score and Elo) instead of a wide table. */
+@media (max-width: 720px) {
+  .recent,
+  .recent tbody {
+    display: block;
+  }
+
+  .recent tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'date who who who'
+      'result result vp elo';
+    align-items: center;
+    gap: 0.35rem 0.75rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .recent tr:last-child {
+    border-bottom: none;
+  }
+
+  .recent td {
+    display: block;
+    padding: 0;
+    border: none;
+  }
+
+  .recent .date {
+    grid-area: date;
+  }
+
+  .recent .who {
+    grid-area: who;
+    min-width: 0;
+  }
+
+  .recent .result {
+    grid-area: result;
+  }
+
+  .recent .vp {
+    grid-area: vp;
+  }
+
+  .recent .elo {
+    grid-area: elo;
+    min-width: 3rem;
   }
 }
 </style>

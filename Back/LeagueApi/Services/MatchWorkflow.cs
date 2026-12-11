@@ -18,7 +18,9 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
 {
     public static readonly TimeSpan NoShowAutoConfirmAfter = TimeSpan.FromHours(48);
 
-    public async Task<StepResult> SubmitResultAsync(int matchId, int callerId, int myVp, int opponentVp, string? battleReportUrl, CancellationToken ct)
+    /// <summary>myDisposition / opponentDisposition: picked for this battle; each defaults to that player's roster.</summary>
+    public async Task<StepResult> SubmitResultAsync(int matchId, int callerId, int myVp, int opponentVp, string? battleReportUrl, CancellationToken ct,
+        ForceDisposition? myDisposition = null, ForceDisposition? opponentDisposition = null)
     {
         if (myVp is < 0 or > 100 || opponentVp is < 0 or > 100)
             return StepResult.Invalid("Victory points must be whole numbers from 0 to 100.");
@@ -54,7 +56,11 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
         match.SubmittedAt = now;
         match.BattleReportUrl = battleReportUrl;
 
-        await SnapshotArmiesAsync(match, ct);
+        await SnapshotArmiesAsync(match, ct, new Dictionary<int, ForceDisposition?>
+        {
+            [callerId] = myDisposition,
+            [opponentId] = opponentDisposition
+        });
 
         var callerName = await PlayerNameAsync(callerId, ct);
         db.Notifications.Add(new Notification
@@ -200,9 +206,11 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
 
         var callerName = await PlayerNameAsync(callerId, ct);
         var note = string.IsNullOrWhiteSpace(reason) ? "" : $" Reason: {reason.Trim()}";
+        // The league's managers and every site admin (an admin manages every league, even one they don't play in).
         var managers = await db.LeagueMembers
             .Where(m => m.LeagueId == match.LeagueId && m.Role == MemberRole.Manager)
             .Select(m => m.PlayerId)
+            .Union(SiteAdmins.PlayerIds(db))
             .ToListAsync(ct);
         foreach (var managerId in managers.Append(match.SubmittedBy ?? 0).Where(id => id != 0).Distinct())
         {
@@ -251,8 +259,11 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
         return StepResult.Success;
     }
 
-    /// <summary>Copies each player's current roster for the phase into MatchArmies (the list they used).</summary>
-    private async Task SnapshotArmiesAsync(Match match, CancellationToken ct)
+    /// <summary>
+    /// Copies each player's current roster for the phase into MatchArmies (the list they used), with the Force Disposition
+    /// picked for this battle where one was given, otherwise the roster's.
+    /// </summary>
+    private async Task SnapshotArmiesAsync(Match match, CancellationToken ct, IReadOnlyDictionary<int, ForceDisposition?>? dispositions = null)
     {
         var rosters = await db.PhaseRosters
             .Where(r => r.PhaseId == match.PhaseId && (r.PlayerId == match.Player1Id || r.PlayerId == match.Player2Id))
@@ -263,7 +274,8 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
             db.MatchArmies.Add(new MatchArmy
             {
                 MatchId = match.Id, PlayerId = r.PlayerId, Faction = r.Faction, Detachment = r.Detachment,
-                ListText = r.ListText, ListUrl = r.ListUrl, TotalPoints = r.TotalPoints
+                ListText = r.ListText, ListUrl = r.ListUrl, TotalPoints = r.TotalPoints,
+                ForceDisposition = dispositions?.GetValueOrDefault(r.PlayerId) ?? r.ForceDisposition
             });
         }
     }

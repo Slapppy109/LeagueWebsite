@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTheme } from '@/composables/useTheme'
 import { useAuthStore } from '@/stores/auth'
+import { useLeagueStore } from '@/stores/league'
 import { useNotificationsStore } from '@/stores/notifications'
 import NotificationBell from '@/components/NotificationBell.vue'
 
@@ -15,6 +16,21 @@ const themeLabel = computed(
 const route = useRoute()
 /** Players list and player pages all light up the header's "Players" link. */
 const inPlayers = computed(() => route.meta.section === 'players')
+const inMatches = computed(() => route.meta.section === 'matches')
+// Players / Matches open the selected league when you're in it (site admins: any league, since they manage them
+// all); otherwise /players and /matches pick one for you.
+const leagueStore = useLeagueStore()
+const selectedLeague = computed(() =>
+  auth.user?.isAdmin
+    ? leagueStore.selectedId
+    : leagueStore.pick(auth.user?.leagues.map((l) => l.leagueId) ?? []),
+)
+const playersLink = computed(() =>
+  selectedLeague.value ? `/leagues/${selectedLeague.value}/players` : '/players',
+)
+const matchesLink = computed(() =>
+  selectedLeague.value ? `/leagues/${selectedLeague.value}/matches` : '/matches',
+)
 // On an invite link, "Sign in" opens the sign-in-and-join form for that invite instead of the plain sign-in page.
 const signInLink = computed(() =>
   route.name === 'register' && typeof route.query.code === 'string'
@@ -33,6 +49,20 @@ const router = useRouter()
 
 // Phone menu (below 720px the nav and user menu move into a drop-down panel).
 const menuOpen = ref(false)
+
+// The header's height, as --header-height, so things that stick while you scroll (the player tabs) sit just under
+// it on phones, where the header sticks too.
+const headerEl = ref<HTMLElement | null>(null)
+let headerObserver: ResizeObserver | null = null
+onMounted(() => {
+  if (!headerEl.value || typeof ResizeObserver === 'undefined') return
+  headerObserver = new ResizeObserver(([entry]) => {
+    const height = entry?.target.getBoundingClientRect().height ?? 0
+    document.documentElement.style.setProperty('--header-height', `${Math.round(height)}px`)
+  })
+  headerObserver.observe(headerEl.value)
+})
+onBeforeUnmount(() => headerObserver?.disconnect())
 watch(
   () => route.fullPath,
   () => {
@@ -48,17 +78,24 @@ async function signOut() {
 </script>
 
 <template>
-  <header class="site-header" @keydown.esc="menuOpen = false">
+  <header ref="headerEl" class="site-header" @keydown.esc="menuOpen = false">
     <RouterLink to="/" class="brand">Warhammer League</RouterLink>
 
     <nav v-if="auth.user" class="site-nav desktop-only" aria-label="Main">
-      <RouterLink to="/">My leagues</RouterLink>
+      <RouterLink to="/leagues">My leagues</RouterLink>
       <RouterLink
-        to="/players"
+        :to="playersLink"
         :class="{ current: inPlayers }"
         :aria-current="inPlayers ? 'page' : undefined"
       >
         Players
+      </RouterLink>
+      <RouterLink
+        :to="matchesLink"
+        :class="{ current: inMatches }"
+        :aria-current="inMatches ? 'page' : undefined"
+      >
+        Matches
       </RouterLink>
       <RouterLink v-if="auth.canInvite" to="/invites">Invites</RouterLink>
     </nav>
@@ -67,6 +104,7 @@ async function signOut() {
       <button
         type="button"
         class="theme-toggle"
+        :class="{ 'in-menu-on-phone': auth.user }"
         :title="`Theme: ${themeLabel} (click to change)`"
         :aria-label="`Theme: ${themeLabel}. Click to change.`"
         @click="theme.cycle"
@@ -140,13 +178,20 @@ async function signOut() {
     <!-- Phone menu -->
     <div v-if="auth.user && menuOpen" id="mobile-menu" class="mobile-menu mobile-only">
       <nav class="mobile-nav" aria-label="Main">
-        <RouterLink to="/">My leagues</RouterLink>
+        <RouterLink to="/leagues">My leagues</RouterLink>
         <RouterLink
-          to="/players"
+          :to="playersLink"
           :class="{ current: inPlayers }"
           :aria-current="inPlayers ? 'page' : undefined"
         >
           Players
+        </RouterLink>
+        <RouterLink
+          :to="matchesLink"
+          :class="{ current: inMatches }"
+          :aria-current="inMatches ? 'page' : undefined"
+        >
+          Matches
         </RouterLink>
         <RouterLink v-if="auth.canInvite" to="/invites">Invites</RouterLink>
       </nav>
@@ -157,6 +202,11 @@ async function signOut() {
         </span>
         <button type="button" class="link-button" @click="signOut">Sign out</button>
       </div>
+      <!-- On phones the theme switch lives here instead of taking a spot in the header. -->
+      <button type="button" class="menu-theme" @click="theme.cycle">
+        Theme: <strong>{{ themeLabel }}</strong>
+        <span class="muted-light">(tap to change)</span>
+      </button>
     </div>
   </header>
 
@@ -503,13 +553,45 @@ a:hover {
   padding: 0.5rem 0;
 }
 
+.menu-theme {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem 0;
+  border: none;
+  border-top: 1px solid var(--night-600);
+  background: none;
+  color: var(--header-link);
+  font: inherit;
+  font-size: 0.95rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-theme strong {
+  color: var(--header-text);
+}
+
+.muted-light {
+  color: var(--mud-300);
+  font-size: 0.85rem;
+}
+
 .mobile-only {
   display: none;
 }
 
 @media (max-width: 720px) {
+  /* Phones: the header stays at the top while you scroll, so the menu and bell are always in reach. */
   .site-header {
+    position: sticky;
+    top: 0;
     padding: 0.75rem 1rem;
+  }
+
+  .theme-toggle.in-menu-on-phone {
+    display: none;
   }
 
   .desktop-only {

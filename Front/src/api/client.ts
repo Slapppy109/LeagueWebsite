@@ -310,10 +310,28 @@ export interface LeagueDetail {
   phases: PhaseInfo[]
 }
 
+// ---------- Force Disposition ----------
+
+/** Warhammer 40,000 (11th edition) Force Disposition: picked per battle; each roster has a usual one. */
+export type ForceDisposition =
+  'TakeAndHold' | 'Disruption' | 'PurgeTheFoe' | 'PriorityAssets' | 'Reconnaissance'
+
+export const FORCE_DISPOSITIONS: { value: ForceDisposition; label: string }[] = [
+  { value: 'TakeAndHold', label: 'Take and Hold' },
+  { value: 'Disruption', label: 'Disruption' },
+  { value: 'PurgeTheFoe', label: 'Purge the Foe' },
+  { value: 'PriorityAssets', label: 'Priority Assets' },
+  { value: 'Reconnaissance', label: 'Reconnaissance' },
+]
+
+export const dispositionLabel = (d: ForceDisposition | null | undefined) =>
+  FORCE_DISPOSITIONS.find((x) => x.value === d)?.label ?? ''
+
 export interface PlayerListItem {
   playerId: number
   displayName: string
   faction: string | null
+  forceDisposition: ForceDisposition | null
   elo: number
   leaguePoints: number
   position: number
@@ -335,6 +353,7 @@ export interface PlayerSummary {
   role: MemberRole
   isMe: boolean
   faction: string | null
+  forceDisposition: ForceDisposition | null
   elo: number
   eloChangeThisPhase: number
   peakElo: number
@@ -403,6 +422,9 @@ export interface MatchRow {
   opponentId: number
   opponentName: string
   opponentFaction: string | null
+  /** The dispositions picked for that battle (null for no-shows and older games). */
+  opponentDisposition: ForceDisposition | null
+  myDisposition: ForceDisposition | null
   result: 'W' | 'L' | 'D'
   myVp: number
   opponentVp: number
@@ -439,6 +461,9 @@ export interface NextUpMatch {
   opponentId: number
   opponentName: string
   opponentFaction: string | null
+  /** From each roster: the defaults when entering the result. */
+  opponentDisposition: ForceDisposition | null
+  myDisposition: ForceDisposition | null
   canSubmit: boolean
 }
 
@@ -449,6 +474,7 @@ export interface PlayerMatches {
 
 export interface CurrentRoster {
   faction: string | null
+  forceDisposition: ForceDisposition | null
   listText: string | null
   listUrl: string | null
   totalPoints: number | null
@@ -462,6 +488,7 @@ export interface CurrentRoster {
 
 export interface UsedRoster {
   faction: string
+  forceDisposition: ForceDisposition | null
   listText: string | null
   listUrl: string | null
   totalPoints: number
@@ -514,6 +541,79 @@ export const getPlayerRosters = (leagueId: number, playerId: number) =>
 export const getPlayerPainting = (leagueId: number, playerId: number) =>
   apiGet<PaintPhase[]>(`${playerPath(leagueId, playerId)}/painting`)
 
+// ---------- Matches page (every game in a league, by phase and round) ----------
+
+export type LeagueMatchState = 'NotPlayed' | 'AwaitingConfirmation' | 'Disputed' | 'Confirmed'
+
+export interface PlayerRef {
+  playerId: number
+  displayName: string
+  isMe: boolean
+}
+
+/** A list is pasted text, a link, or both. */
+export interface MatchRoster {
+  detachment: string | null
+  listText: string | null
+  listUrl: string | null
+  totalPoints: number
+}
+
+/** One player in a game: the army taken to it once a result is in, before that their roster for the phase. */
+export interface MatchSide extends PlayerRef {
+  faction: string | null
+  forceDisposition: ForceDisposition | null
+  /** Only once a result has been entered. */
+  vp: number | null
+  /** This player didn't show up. */
+  noShow: boolean
+  roster: MatchRoster | null
+}
+
+export interface LeagueMatch {
+  matchId: number
+  state: LeagueMatchState
+  isMine: boolean
+  noShow: boolean
+  /** Null on a draw or before a result. */
+  winnerId: number | null
+  submittedById: number | null
+  playedAt: string | null
+  autoConfirmsAt: string | null
+  battleReportUrl: string | null
+  player1: MatchSide
+  player2: MatchSide
+}
+
+export interface MatchRound {
+  phaseId: number
+  phaseNumber: number
+  phaseName: string
+  pointsLimit: number
+  roundNumber: number
+  /** Date only ("2026-12-02"). */
+  startsOn: string | null
+  /** The "play by" deadline (UTC). */
+  playBy: string | null
+  matches: LeagueMatch[]
+  byes: PlayerRef[]
+}
+
+export interface LeagueMatches {
+  leagueId: number
+  leagueName: string
+  leagueStatus: LeagueStatus
+  /** The earliest round of the active phase with a game still open; null when nothing is being played. */
+  current: MatchRound | null
+  /** Every earlier round, newest first. */
+  rounds: MatchRound[]
+  /** Games with a result entered, across `rounds`. */
+  playedCount: number
+}
+
+export const getLeagueMatches = (leagueId: number) =>
+  apiGet<LeagueMatches>(`/leagues/${leagueId}/matches`)
+
 // ---------- Actions (your own player only; the API checks) ----------
 
 /** `list` is plain text, or a single https:// link. */
@@ -522,13 +622,23 @@ export const updateRoster = (
   faction: string,
   totalPoints: number,
   list: string,
-) => apiPut<void>(`/leagues/${leagueId}/roster`, { faction, totalPoints, list })
+  forceDisposition: ForceDisposition,
+) => apiPut<void>(`/leagues/${leagueId}/roster`, { faction, totalPoints, list, forceDisposition })
 export const submitResult = (
   matchId: number,
   myVp: number,
   opponentVp: number,
   battleReportUrl: string | null,
-) => apiPost<void>(`/matches/${matchId}/result`, { myVp, opponentVp, battleReportUrl })
+  myDisposition: ForceDisposition | null = null,
+  opponentDisposition: ForceDisposition | null = null,
+) =>
+  apiPost<void>(`/matches/${matchId}/result`, {
+    myVp,
+    opponentVp,
+    battleReportUrl,
+    myDisposition,
+    opponentDisposition,
+  })
 export const reportNoShow = (matchId: number) => apiPost<void>(`/matches/${matchId}/no-show`)
 export const confirmMatch = (matchId: number) => apiPost<void>(`/matches/${matchId}/confirm`)
 export const disputeMatch = (matchId: number, reason: string | null) =>
@@ -592,6 +702,7 @@ export interface MyNextUp {
   opponentId: number
   opponentName: string
   opponentFaction: string | null
+  opponentDisposition: ForceDisposition | null
 }
 
 export interface MyActiveLeague {
@@ -632,9 +743,24 @@ export interface MyArchivedLeague {
   isChampion: boolean
 }
 
+/** A league a site admin manages but doesn't play in (an admin manages every league): no personal stats. */
+export interface MyManagedLeague {
+  leagueId: number
+  name: string
+  status: LeagueStatus
+  phaseNumber: number | null
+  phaseCount: number
+  pointsLimit: number | null
+  startDate: string | null
+  endDate: string | null
+  playerCount: number
+}
+
 export interface MyLeagues {
   active: MyActiveLeague[]
   archived: MyArchivedLeague[]
+  /** Site admins only: every league they don't play in. Running and upcoming first, then finished. */
+  managed: MyManagedLeague[]
 }
 
 export const getMyLeagues = () => apiGet<MyLeagues>('/me/leagues')

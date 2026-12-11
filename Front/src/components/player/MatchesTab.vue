@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import {
   ApiError,
   reportNoShow,
   submitResult,
+  FORCE_DISPOSITIONS,
+  dispositionLabel,
+  type ForceDisposition,
   type LeagueDetail,
   type PlayerMatches,
 } from '@/api/client'
-import { possessive, shortDate, signed } from '@/utils/format'
+import { armyLine, eloChange, possessive, recordText, shortDate } from '@/utils/format'
 import { rowLabel } from './results'
 
 // "Next up" game (owner enters the result there) and the match history grouped by phase.
@@ -22,6 +25,9 @@ const nextPhase = computed(() => props.league.phases.find((p) => p.id === next.v
 const vpFor = ref<string | number>('')
 const vpAgainst = ref<string | number>('')
 const reportLink = ref('')
+// The Force Dispositions picked for this battle; they start as each player's roster default.
+const myDisposition = ref<ForceDisposition | ''>('')
+const opponentDisposition = ref<ForceDisposition | ''>('')
 const formError = ref('')
 const submitted = ref<{ title: string; text: string } | null>(null)
 const dialog = ref<'result' | 'noshow' | null>(null)
@@ -35,8 +41,11 @@ watch(
     vpFor.value = ''
     vpAgainst.value = ''
     reportLink.value = ''
+    myDisposition.value = next.value?.myDisposition ?? ''
+    opponentDisposition.value = next.value?.opponentDisposition ?? ''
     formError.value = ''
   },
+  { immediate: true },
 )
 
 function parseVp(value: string | number): number | null {
@@ -70,6 +79,8 @@ function problem(): string {
   if (a === null || b === null) return 'Enter victory points for both players.'
   if (Number.isNaN(a) || Number.isNaN(b))
     return 'Victory points must be whole numbers from 0 to 100.'
+  if (!myDisposition.value || !opponentDisposition.value)
+    return 'Pick the force disposition each army used.'
   const link = reportLink.value.trim()
   if (link && !/^https:\/\/\S+$/i.test(link))
     return 'The battle report link must start with https://'
@@ -99,6 +110,8 @@ async function send() {
         scores.value.a!,
         scores.value.b!,
         reportLink.value.trim() || null,
+        myDisposition.value || null,
+        opponentDisposition.value || null,
       )
       submitted.value = {
         title: 'Result submitted.',
@@ -121,9 +134,21 @@ async function send() {
   }
 }
 
+/** The Report column only shows in a phase where at least one game has a battle report. */
+const hasReports = (p: PlayerMatches['phases'][number]) =>
+  p.matches.some((m) => !!m.battleReportUrl)
+
 function phaseSummary(p: PlayerMatches['phases'][number]) {
-  return `${p.wins}–${p.losses}–${p.draws} · ${p.leaguePoints} LP · Elo ${signed(p.eloChange)}`
+  return `${recordText(p)} · ${p.leaguePoints} LP · Elo ${eloChange(p.eloChange)}`
 }
+
+// "Enter result" on My leagues links here with #result: bring the form into view (below the sticky tabs on phones).
+const route = useRoute()
+onMounted(async () => {
+  if (route.hash !== '#result') return
+  await nextTick()
+  document.getElementById('result')?.scrollIntoView({ block: 'start' })
+})
 </script>
 
 <template>
@@ -132,7 +157,7 @@ function phaseSummary(p: PlayerMatches['phases'][number]) {
       <strong>{{ submitted.title }}</strong> {{ submitted.text }}
     </div>
 
-    <section v-if="next" class="card next-up" aria-labelledby="next-up-title">
+    <section v-if="next" id="result" class="card next-up" aria-labelledby="next-up-title">
       <div class="next-head">
         <span class="pill pill-warn">Next up</span>
         <h2 id="next-up-title">
@@ -145,14 +170,39 @@ function phaseSummary(p: PlayerMatches['phases'][number]) {
         </h2>
       </div>
       <p class="muted meta">
-        <template v-if="next.opponentFaction">{{ next.opponentFaction }} · </template
+        <template v-if="next.opponentFaction"
+          >{{ armyLine(next.opponentFaction, next.opponentDisposition) }} · </template
         >{{ next.phaseName }} · {{ next.pointsLimit }} pts
       </p>
 
       <div v-if="next.canSubmit" class="result-form">
-        <div class="fields">
+        <!-- Each pair is grouped under one heading with short "You" / opponent labels, so the two fields line up
+             (long labels of different lengths pushed them apart on phones). -->
+        <fieldset class="pair dispositions">
+          <legend>Force disposition</legend>
           <div class="form-field">
-            <label for="vp-for">Your victory points</label>
+            <label for="disp-for">You</label>
+            <select id="disp-for" v-model="myDisposition">
+              <option value="" disabled>Choose…</option>
+              <option v-for="d in FORCE_DISPOSITIONS" :key="d.value" :value="d.value">
+                {{ d.label }}
+              </option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="disp-against">{{ next.opponentName }}</label>
+            <select id="disp-against" v-model="opponentDisposition">
+              <option value="" disabled>Choose…</option>
+              <option v-for="d in FORCE_DISPOSITIONS" :key="d.value" :value="d.value">
+                {{ d.label }}
+              </option>
+            </select>
+          </div>
+        </fieldset>
+        <fieldset class="pair">
+          <legend>Victory points</legend>
+          <div class="form-field">
+            <label for="vp-for">You</label>
             <input
               id="vp-for"
               v-model="vpFor"
@@ -163,7 +213,7 @@ function phaseSummary(p: PlayerMatches['phases'][number]) {
             />
           </div>
           <div class="form-field">
-            <label for="vp-against">{{ possessive(next.opponentName) }} victory points</label>
+            <label for="vp-against">{{ next.opponentName }}</label>
             <input
               id="vp-against"
               v-model="vpAgainst"
@@ -173,6 +223,8 @@ function phaseSummary(p: PlayerMatches['phases'][number]) {
               max="100"
             />
           </div>
+        </fieldset>
+        <div class="fields">
           <div class="form-field wide">
             <label for="report-link"
               >Battle report link <span class="muted">(optional)</span></label
@@ -186,7 +238,7 @@ function phaseSummary(p: PlayerMatches['phases'][number]) {
             />
           </div>
         </div>
-        <p class="preview" aria-live="polite">
+        <p class="preview" :class="{ waiting: !outcome }" aria-live="polite">
           {{ outcome ? `Result: ${outcome.text}` : 'Enter both scores to see the result.' }}
         </p>
         <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
@@ -194,10 +246,11 @@ function phaseSummary(p: PlayerMatches['phases'][number]) {
           <button type="button" class="btn btn-primary" @click="openDialog('result')">
             Submit result
           </button>
-          <button type="button" class="btn" @click="openDialog('noshow')">
-            Opponent didn't show up
-          </button>
           <span class="muted small">{{ next.opponentName }} will be asked to confirm it.</span>
+          <!-- Rarer and harder to undo than a result, so it's a quiet link rather than a second button. -->
+          <button type="button" class="link-button no-show hit" @click="openDialog('noshow')">
+            Opponent didn't show up?
+          </button>
         </div>
       </div>
       <p v-else class="muted">
@@ -225,6 +278,11 @@ function phaseSummary(p: PlayerMatches['phases'][number]) {
           <dd>You {{ scores.a }} – {{ scores.b }} {{ next.opponentName }}</dd>
           <dt>Result</dt>
           <dd>{{ outcome?.text }}</dd>
+          <dt>Dispositions</dt>
+          <dd>
+            You: {{ dispositionLabel(myDisposition || null) }} · {{ next.opponentName }}:
+            {{ dispositionLabel(opponentDisposition || null) }}
+          </dd>
           <dt>Battle report</dt>
           <dd class="wrap">{{ reportLink.trim() || 'None' }}</dd>
         </dl>
@@ -286,37 +344,44 @@ function phaseSummary(p: PlayerMatches['phases'][number]) {
               <th class="num">VP</th>
               <th class="num">Elo</th>
               <th class="num">LP</th>
-              <th>Report</th>
+              <th v-if="hasReports(phase)">Report</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="m in phase.matches" :key="m.matchId">
               <td class="date">{{ shortDate(m.playedAt) }}</td>
-              <td>
+              <td class="who">
                 <RouterLink
+                  class="hit"
                   :to="{ name: 'player', params: { leagueId: league.id, playerId: m.opponentId } }"
                 >
                   {{ m.opponentName }}
                 </RouterLink>
                 <span v-if="m.opponentFaction" class="muted">
-                  · {{ m.opponentFaction
+                  · {{ armyLine(m.opponentFaction, m.opponentDisposition)
                   }}<template v-if="m.noShow && !m.noShowWasMe"> · did not show</template>
                 </span>
               </td>
-              <td>
+              <td class="result">
                 <span class="pill" :class="rowLabel(m).pill">{{ rowLabel(m).text }}</span>
               </td>
-              <td class="num">{{ m.myVp }}–{{ m.opponentVp }}</td>
+              <td class="num vp">{{ m.myVp }}–{{ m.opponentVp }}</td>
               <td
-                class="num"
+                class="num elo"
                 :class="m.eloDelta == null ? 'muted' : m.eloDelta >= 0 ? 'up' : 'down'"
               >
-                {{ m.eloDelta == null ? '—' : signed(m.eloDelta) }}
+                <span class="phone-label">Elo </span
+                >{{ m.eloDelta == null ? '—' : eloChange(m.eloDelta) }}
               </td>
-              <td class="num">
-                {{ m.status === 'Confirmed' && m.leaguePoints != null ? m.leaguePoints : '—' }}
+              <td class="num lp">
+                {{ m.status === 'Confirmed' && m.leaguePoints != null ? m.leaguePoints : '—'
+                }}<span class="phone-label"> LP</span>
               </td>
-              <td>
+              <td
+                v-if="hasReports(phase)"
+                class="report"
+                :class="{ 'no-report': !m.battleReportUrl }"
+              >
                 <a
                   v-if="m.battleReportUrl"
                   :href="m.battleReportUrl"
@@ -343,6 +408,8 @@ function phaseSummary(p: PlayerMatches['phases'][number]) {
 }
 
 .next-up {
+  /* room for the sticky header and tabs when "Enter result" scrolls here */
+  scroll-margin-top: calc(var(--header-height, 0px) + 3.5rem);
   border-left: 4px solid var(--primary-accent);
 }
 
@@ -362,16 +429,49 @@ function phaseSummary(p: PlayerMatches['phases'][number]) {
   margin: 0.25rem 0 0.875rem;
 }
 
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 14rem));
+  gap: 0.875rem;
+  margin: 0 0 0.875rem;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.pair legend {
+  padding: 0;
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+}
+
+.pair label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
 .fields {
   display: grid;
-  align-items: end; /* inputs line up even when a label wraps */
-  grid-template-columns: repeat(2, minmax(0, 11rem)) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 29rem);
   gap: 0.875rem;
 }
 
 .preview {
   margin: 0.75rem 0;
   font-weight: 600;
+}
+
+/* Before both scores are in, the line is a hint, not a message. */
+.preview.waiting {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.no-show {
+  font-size: 0.9rem;
 }
 
 .form-error {
@@ -438,17 +538,108 @@ function phaseSummary(p: PlayerMatches['phases'][number]) {
   width: 7.5rem;
 }
 
+/* Column headings shown inside the cells on phones only. */
+.phone-label {
+  display: none;
+}
+
 @media (max-width: 720px) {
   .fields {
     grid-template-columns: 1fr 1fr;
   }
 
-  .wide {
-    grid-column: 1 / -1;
+  .pair {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.625rem;
+  }
+
+  .fields {
+    grid-template-columns: 1fr;
+  }
+
+  /* Disposition names are too long for half-width boxes: one per line, label beside the box. */
+  .pair.dispositions {
+    grid-template-columns: 1fr;
   }
 
   .btn-row .btn {
     flex: 1 1 100%;
+  }
+
+  /* History: each game becomes two lines (date and opponent, then result, score, Elo and LP) instead of a table
+     too wide for the screen. The column headings move into the cells ("Elo +7.4", "3 LP"). */
+  .history-table,
+  .history-table tbody {
+    display: block;
+  }
+
+  .history-table {
+    min-width: 0;
+  }
+
+  .history-table thead {
+    display: none;
+  }
+
+  .history-table tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas:
+      'date who who who who'
+      'result result vp elo lp'
+      'report report report report report';
+    align-items: center;
+    gap: 0.35rem 0.75rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .history-table tr:last-child {
+    border-bottom: none;
+  }
+
+  .history-table td {
+    display: block;
+    padding: 0;
+    border: none;
+  }
+
+  .history-table .date {
+    grid-area: date;
+  }
+
+  .history-table .who {
+    grid-area: who;
+    min-width: 0;
+  }
+
+  .history-table .result {
+    grid-area: result;
+  }
+
+  .history-table .vp {
+    grid-area: vp;
+  }
+
+  .history-table .elo {
+    grid-area: elo;
+  }
+
+  .history-table .lp {
+    grid-area: lp;
+  }
+
+  .history-table .report {
+    grid-area: report;
+    font-size: 0.85rem;
+  }
+
+  .history-table .no-report {
+    display: none;
+  }
+
+  .phone-label {
+    display: inline;
   }
 }
 </style>

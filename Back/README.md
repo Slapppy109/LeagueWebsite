@@ -74,8 +74,9 @@ endpoint works only on **your own** player (the server checks, not just the page
 | `GET …/players/{playerId}/matches` | "Next up" game and history grouped by phase |
 | `GET …/players/{playerId}/rosters` | current roster and every list used in league games (Current / Retired) |
 | `GET …/players/{playerId}/painting` | before/after photos and paint points per phase |
-| `PUT /api/leagues/{leagueId}/roster` | edit your roster for the active phase (plain text, or one https link) |
-| `POST /api/matches/{id}/result` | submit your game's score and optional battle report link |
+| `GET /api/leagues/{leagueId}/matches` | Matches page: the current round (games, "play by" deadline, byes) and every earlier round, newest first; `isMe` / `isMine` mark yours |
+| `PUT /api/leagues/{leagueId}/roster` | edit your roster for the active phase (plain text, or one https link) and its usual `forceDisposition` (required) |
+| `POST /api/matches/{id}/result` | submit your game's score, optional battle report link, and the force disposition each army used (`myDisposition`, `opponentDisposition`; each defaults to that player's roster) |
 | `POST /api/matches/{id}/no-show` | report that your opponent didn't show up |
 | `POST /api/matches/{id}/confirm` | confirm the result your opponent submitted |
 | `POST /api/matches/{id}/dispute` | dispute it (league managers are notified) |
@@ -112,6 +113,10 @@ Only your own notifications are returned or changed.
 - **Results:** one player submits, the opponent confirms. League points come from the phase (win 3 / loss 1 /
   draw 2, a 2000-point win 5) and are stored when the result is submitted. Elo changes when it's confirmed.
   Both players' rosters are copied into `MatchArmies` on submit, which is what the roster history shows.
+- **Force Disposition (11th edition):** `TakeAndHold`, `Disruption`, `PurgeTheFoe`, `PriorityAssets` or `Reconnaissance`.
+  Each roster has the one the player usually picks; each match records the one each army actually used. Everywhere the
+  API returns a faction it also returns the disposition beside it (`forceDisposition`, `opponentDisposition`,
+  `myDisposition`). It's `null` for rosters and games from before it was recorded.
 - **No-shows:** the present player gets `NoShowWinnerScore` (80) VP and win league points, the absent player 0 and 0,
   and Elo doesn't change. It confirms itself after 48 hours unless the absent player disputes it
   (`Services/NoShowAutoConfirmService.cs` checks every 15 minutes).

@@ -320,7 +320,7 @@ watch(preview, (p) => {
             </template>
           </p>
           <div class="btn-row center">
-            <RouterLink to="/" class="btn btn-primary">Go to My leagues</RouterLink>
+            <RouterLink to="/leagues" class="btn btn-primary">Go to My leagues</RouterLink>
             <RouterLink
               v-if="done.leagueId"
               :to="{ name: 'players', params: { leagueId: done.leagueId } }"
@@ -634,7 +634,9 @@ watch(preview, (p) => {
           ask the league manager for a new link.
         </p>
       </template>
-      <RouterLink v-if="auth.user" to="/" class="btn btn-primary">Go to My leagues</RouterLink>
+      <RouterLink v-if="auth.user" to="/leagues" class="btn btn-primary"
+        >Go to My leagues</RouterLink
+      >
       <RouterLink v-else-if="status === 'Used'" to="/login" class="btn btn-primary"
         >Sign in</RouterLink
       >
@@ -690,7 +692,9 @@ watch(preview, (p) => {
         <button type="submit" class="btn btn-primary wide">Check code</button>
       </form>
       <p class="muted small">
-        <template v-if="auth.user"><RouterLink to="/">Go to My leagues</RouterLink></template>
+        <template v-if="auth.user"
+          ><RouterLink to="/leagues">Go to My leagues</RouterLink></template
+        >
         <template v-else
           >Already have an account? <RouterLink to="/login">Sign in</RouterLink></template
         >

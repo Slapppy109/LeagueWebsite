@@ -28,6 +28,8 @@ sqlite3 league.db ".read Migrations/001_drop_Matches_ScheduledAt.sql"
 sqlite3 league.db ".read Migrations/002_before_photo_requests.sql"
 sqlite3 league.db ".read Migrations/003_invite_notes_and_revoke.sql"
 sqlite3 league.db ".read Migrations/004_direct_invites.sql"
+sqlite3 league.db ".read Migrations/005_force_disposition.sql"
+sqlite3 league.db ".read Migrations/006_match_rounds.sql"
 ```
 A database created from the current scripts already has every change and needs none of them.
 
@@ -37,6 +39,8 @@ A database created from the current scripts already has every change and needs n
 | `002_before_photo_requests.sql` | One open "upload your before photo" request per player per phase |
 | `003_invite_notes_and_revoke.sql` | Invites get a "who is it for" note, a Revoked state, and a link to the invite that replaced them. Run it only once |
 | `004_direct_invites.sql` | Invites sent straight to an existing player (`InvitedPlayerId`), a Declined state, and `Notifications.InviteId`. Run it only once |
+| `005_force_disposition.sql` | Each roster's usual Force Disposition and the one each army used in a match (`PhaseRosters` / `MatchArmies.ForceDisposition`). Run it only once |
+| `006_match_rounds.sql` | Rounds for the Matches page: `Matches.RoundNumber` (existing games are numbered in the order they were played, nobody twice in a round) and the `PhaseRounds` table with each round's start date and "play by" deadline. Run it only once |
 
 ## Layout
 - `00_run_all.sql`: creates everything in dependency order
@@ -44,6 +48,17 @@ A database created from the current scripts already has every change and needs n
 - `Views/`: standings, phase standings, points per match, player records
 - `Seed/CreateGrowthPhases.sql`: the four growth phases for a league
 - `Migrations/`: one-off updates for databases created with older scripts
+
+## Rounds and deadlines
+Each game belongs to a round of its phase (`Matches.RoundNumber`). The Matches page shows the earliest round of the
+active phase that still has a game without a confirmed result as the **current round**; every earlier round is history.
+There's no screen for drawing rounds yet, so add the games and the round's dates with SQL, e.g. round 5 of phase 2:
+```
+INSERT INTO PhaseRounds (PhaseId, RoundNumber, StartsOn, PlayBy) VALUES (2, 5, '2026-12-16', '2026-12-22 04:59:00');
+INSERT INTO Matches (LeagueId, PhaseId, RoundNumber, Player1Id, Player2Id) VALUES (1, 2, 5, 3, 7), (1, 2, 5, 4, 9);
+```
+`PlayBy` is UTC: 11:59 PM on Dec 21 in New York (UTC−5) is `2026-12-22 04:59:00`. Anyone in the league with no game
+that round is shown as having a bye. A round with no `PhaseRounds` row still works; it just shows no deadline.
 
 ## Things to know
 - **Foreign keys are off by default in SQLite.** `00_run_all.sql` turns them on for its session and the API turns them on

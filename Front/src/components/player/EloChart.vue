@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { EloHistory, MatchRow } from '@/api/client'
-import { elo, shortDate, signed } from '@/utils/format'
+import { elo, eloChange, shortDate } from '@/utils/format'
 import { resultText } from './results'
 
 // Elo after each confirmed game. X axis = game number, one band per phase (the active one shaded).
@@ -100,7 +100,7 @@ const tip = computed(() => {
   }
   const row = p.matchId ? props.matchesById.get(p.matchId) : undefined
   const score = row ? ` ${row.myVp}–${row.opponentVp}` : ''
-  const change = p.noShow ? 'no change, no-show' : signed(p.delta)
+  const change = p.noShow ? 'no change, no-show' : eloChange(p.delta)
   return {
     left,
     top,

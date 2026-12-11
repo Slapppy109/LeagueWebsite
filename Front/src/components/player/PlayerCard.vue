@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { LeagueDetail, PlayerSummary } from '@/api/client'
-import { elo, initials, signed } from '@/utils/format'
+import { armyLine, elo, eloChange, initials, recordLabel, recordText } from '@/utils/format'
 
-// Identity and season stats in one row (wraps on narrow screens).
+// Name and army on top, then the season stats in a fixed grid, so every player's card has the same layout.
+// Rank and league points (what the standings go by) are the highlighted pair.
 const props = defineProps<{ summary: PlayerSummary; league: LeagueDetail }>()
 
 const lp = computed(() => {
@@ -12,13 +13,13 @@ const lp = computed(() => {
   if (p.fromPainting) parts.push(`+ ${p.fromPainting} paint`)
   if (p.fromAdjustments)
     parts.push(`${p.fromAdjustments < 0 ? '−' : '+'} ${Math.abs(p.fromAdjustments)}`)
-  return parts.join(' ')
+  // Nothing to break down: say where the points came from instead of repeating the total.
+  return parts.length === 1 ? 'from matches' : parts.join(' ')
 })
 
-const record = computed(() => {
-  const r = props.summary.record
-  return `${r.wins}–${r.losses}–${r.draws}`
-})
+// The draw count only shows once there is a draw.
+const record = computed(() => recordText(props.summary.record))
+const recordSub = computed(() => recordLabel(props.summary.record.draws > 0))
 
 const phase = computed(() => props.summary.currentPhase)
 </script>
@@ -31,25 +32,20 @@ const phase = computed(() => props.summary.currentPhase)
       <div class="names">
         <h1>{{ summary.displayName }}</h1>
         <p>
-          {{ summary.faction ?? 'No roster yet' }}
+          {{ armyLine(summary.faction, summary.forceDisposition) || 'No roster yet' }}
           <span v-if="summary.role === 'Manager'" class="pill pill-warn">League manager</span>
         </p>
       </div>
     </div>
 
     <dl class="stats" aria-label="Season stats">
-      <div class="stat stat-elo">
-        <dt>Elo</dt>
-        <dd class="value">{{ elo(summary.elo) }}</dd>
-        <dd class="sub">{{ signed(summary.eloChangeThisPhase) }} this phase</dd>
-      </div>
       <div class="stat stat-rank">
         <dt>Rank</dt>
         <dd class="value">{{ summary.rank ? `#${summary.rank}` : '—' }}</dd>
         <dd class="sub">of {{ summary.playerCount }} players</dd>
       </div>
-      <div class="stat">
-        <dt>League points</dt>
+      <div class="stat stat-lp">
+        <dt><span class="long">League points</span><span class="short">Points</span></dt>
         <dd class="value">{{ summary.leaguePoints.total }}</dd>
         <dd class="sub">{{ lp }}</dd>
       </div>
@@ -57,12 +53,18 @@ const phase = computed(() => props.summary.currentPhase)
         <dt>Record</dt>
         <dd class="value">{{ record }}</dd>
         <dd class="sub">
-          W–L–D<template v-if="summary.record.winsByDefault">
+          {{ recordSub
+          }}<template v-if="summary.record.winsByDefault">
             · {{ summary.record.winsByDefault }} by default</template
           >
         </dd>
       </div>
-      <div v-if="phase" class="stat">
+      <div class="stat">
+        <dt>Elo</dt>
+        <dd class="value">{{ elo(summary.elo) }}</dd>
+        <dd class="sub">{{ eloChange(summary.eloChangeThisPhase) }} this phase</dd>
+      </div>
+      <div v-if="phase" class="stat stat-phase">
         <dt>Phase {{ phase.phaseNumber }} of {{ league.phases.length }}</dt>
         <dd class="value">{{ phase.pointsLimit }} pts</dd>
         <dd class="sub">
@@ -76,9 +78,8 @@ const phase = computed(() => props.summary.currentPhase)
 <style scoped>
 .player-card {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 1rem 1.5rem;
+  flex-direction: column;
+  gap: 1rem;
 }
 
 .identity {
@@ -130,16 +131,22 @@ h1 {
 }
 
 .stats {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.5rem;
-  flex: 999 1 40rem;
   min-width: 0;
   margin: 0;
 }
 
+/* Tablets: three across. Phones: two across, the phase box under them at full width. */
+@media (max-width: 900px) {
+  .stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .stat {
-  flex: 1 1 7.5rem;
+  min-width: 0;
   background: var(--bg);
   border-radius: 10px;
   padding: 0.625rem 0.875rem;
@@ -168,43 +175,56 @@ h1 {
   color: var(--text-muted);
 }
 
-.stat-elo {
+.stat-rank {
   background: var(--asphalt-500);
 }
 
-.stat-elo dt {
+.stat-rank dt {
   color: var(--mud-200);
 }
 
-.stat-elo .value {
+.stat-rank .value {
   color: #ffffff;
 }
 
-.stat-elo .sub {
+.stat-rank .sub {
   color: var(--martian-300);
 }
 
-:root[data-theme='dark'] .stat-elo {
-  background: var(--night-700);
+/* Dark theme: the rank box turns light, so it still stands apart from the league points box. */
+:root[data-theme='dark'] .stat-rank {
+  background: var(--mud-100);
 }
 
-.stat-rank {
+:root[data-theme='dark'] .stat-rank dt {
+  color: var(--mud-700);
+}
+
+:root[data-theme='dark'] .stat-rank .value {
+  color: var(--asphalt-500);
+}
+
+:root[data-theme='dark'] .stat-rank .sub {
+  color: var(--rust-700);
+}
+
+.stat-lp {
   background: var(--martian-100);
 }
 
-.stat-rank dt,
-.stat-rank .value,
-.stat-rank .sub {
+.stat-lp dt,
+.stat-lp .value,
+.stat-lp .sub {
   color: var(--martian-800);
 }
 
-:root[data-theme='dark'] .stat-rank {
+:root[data-theme='dark'] .stat-lp {
   background: var(--martian-900);
 }
 
-:root[data-theme='dark'] .stat-rank dt,
-:root[data-theme='dark'] .stat-rank .value,
-:root[data-theme='dark'] .stat-rank .sub {
+:root[data-theme='dark'] .stat-lp dt,
+:root[data-theme='dark'] .stat-lp .value,
+:root[data-theme='dark'] .stat-lp .sub {
   color: var(--martian-200);
 }
 
@@ -212,15 +232,61 @@ h1 {
   h1 {
     font-size: 1.4rem;
   }
+}
 
-  /* Two stats per row on phones. */
-  .stats {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+/* Phones: a compact card, so the tabs and the result form start near the top of the screen. One row of four
+   stats without their detail lines; the phase is left out (the Matches tab and My leagues show it). */
+.short {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .player-card {
+    gap: 0.75rem;
+    padding: 0.875rem;
   }
 
-  .stat:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
+  .avatar {
+    width: 2.5rem;
+    height: 2.5rem;
+    font-size: 0.95rem;
+  }
+
+  .names p {
+    font-size: 0.9rem;
+  }
+
+  .stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+
+  .stat {
+    padding: 0.4rem 0.5rem;
+    border-radius: 8px;
+  }
+
+  .stat dt {
+    font-size: 0.62rem;
+    letter-spacing: 0.04em;
+  }
+
+  .value {
+    font-size: 1.15rem;
+    white-space: nowrap;
+  }
+
+  .sub,
+  .stat-phase {
+    display: none;
+  }
+
+  .long {
+    display: none;
+  }
+
+  .short {
+    display: inline;
   }
 }
 </style>

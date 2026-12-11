@@ -14,7 +14,8 @@ public class MatchesController(MatchWorkflow workflow, CurrentPlayer currentPlay
 {
     [HttpPost("result")]
     public Task<IActionResult> SubmitResult(int matchId, SubmitResultRequest request, CancellationToken ct) =>
-        Run(ct, me => workflow.SubmitResultAsync(matchId, me, request.MyVp, request.OpponentVp, request.BattleReportUrl, ct));
+        Run(ct, me => workflow.SubmitResultAsync(matchId, me, request.MyVp, request.OpponentVp, request.BattleReportUrl, ct,
+            request.MyDisposition, request.OpponentDisposition));
 
     /// <summary>Reports that the opponent didn't show up. Confirms itself after 48 hours unless disputed.</summary>
     [HttpPost("no-show")]

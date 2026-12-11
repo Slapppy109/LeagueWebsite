@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useLeagueStore } from '@/stores/league'
 import HomeView from '@/views/HomeView.vue'
 
 declare module 'vue-router' {
@@ -8,15 +9,32 @@ declare module 'vue-router' {
     public?: boolean
     /** Signed-in users are sent to the home page instead. */
     guestOnly?: boolean
+    /** Which header section the page belongs to; 'home' is the landing page that opens your player page. */
+    section?: 'players' | 'matches' | 'home'
   }
 }
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  // A new page starts at the top; Back/Forward return to where you were; changing only the query or hash (tabs,
+  // filters, #result) leaves the scroll alone, and the page handles it.
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition
+    if (to.path === from.path) return false
+    return { top: 0 }
+  },
   routes: [
     {
+      // Signed in: your own player page in your latest league (see PlayersHomeView). Signed out: the guard below
+      // sends you to sign in, which brings you back here.
       path: '/',
       name: 'home',
+      component: () => import('@/views/PlayersHomeView.vue'),
+      meta: { section: 'home' },
+    },
+    {
+      path: '/leagues',
+      name: 'leagues',
       component: HomeView,
     },
     {
@@ -51,6 +69,19 @@ const router = createRouter({
       meta: { section: 'players' },
     },
     {
+      // Header "Matches" link: same choice of league as "Players".
+      path: '/matches',
+      name: 'matches-home',
+      component: () => import('@/views/PlayersHomeView.vue'),
+      meta: { section: 'matches' },
+    },
+    {
+      path: '/leagues/:leagueId(\\d+)/matches',
+      name: 'matches',
+      component: () => import('@/views/MatchesView.vue'),
+      meta: { section: 'matches' },
+    },
+    {
       path: '/invites',
       name: 'invites',
       // Players who open it see "Only league managers can send invites"; the API checks again.
@@ -70,6 +101,12 @@ router.beforeEach(async (to) => {
     return { name: 'login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
   }
   return true
+})
+
+// Any page under /leagues/:leagueId selects that league for the rest of the site (see stores/league.ts).
+router.afterEach((to) => {
+  const id = Number(to.params.leagueId)
+  if (id && useAuthStore().isSignedIn) useLeagueStore().select(id)
 })
 
 export default router

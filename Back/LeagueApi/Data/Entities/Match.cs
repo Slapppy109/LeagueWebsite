@@ -12,6 +12,8 @@ public class Match
     public int Id { get; set; }
     public int LeagueId { get; set; }
     public int PhaseId { get; set; }
+    /// <summary>The round of the phase this game belongs to (1, 2, 3 ...). Its dates are in PhaseRounds.</summary>
+    public int RoundNumber { get; set; } = 1;
     public int Player1Id { get; set; }
     public int Player2Id { get; set; }
     public MatchStatus Status { get; set; } = MatchStatus.Scheduled;

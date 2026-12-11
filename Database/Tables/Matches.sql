@@ -2,12 +2,15 @@
 --   VP = victory points scored in the game. LP = league points, frozen when the match is confirmed.
 --   ResultType 'NoShow' => the opponent wins by default: VP are set by the API to NoShowWinnerScore (80) and 0,
 --   LP = phase WinPoints for the present player and 0 for the absent player, and Elo is skipped.
+-- Rounds: RoundNumber is the round of the phase the game belongs to (round dates and the "play by" deadline are in
+--   PhaseRounds). A player should have at most one game per round; the API doesn't schedule games, so that isn't enforced here.
 -- Confirmation: ConfirmedAt marks the match as confirmed (and therefore locked).
 --   ConfirmedBy is the confirming player; AutoConfirmed = 1 is used when the 48-hour auto-confirm job confirms it.
 CREATE TABLE IF NOT EXISTS Matches (
     Id              INTEGER NOT NULL CONSTRAINT PK_Matches PRIMARY KEY AUTOINCREMENT,
     LeagueId        INTEGER NOT NULL,
     PhaseId         INTEGER NOT NULL,
+    RoundNumber     INTEGER NOT NULL DEFAULT 1,
     Player1Id       INTEGER NOT NULL,
     Player2Id       INTEGER NOT NULL,
     Status          TEXT    NOT NULL DEFAULT 'Scheduled',
@@ -38,6 +41,7 @@ CREATE TABLE IF NOT EXISTS Matches (
     CONSTRAINT FK_Matches_ConfirmedBy FOREIGN KEY (ConfirmedBy) REFERENCES Players (Id),
     CONSTRAINT CK_Matches_Status CHECK (Status IN ('Scheduled', 'Played', 'Cancelled', 'Disputed')),
     CONSTRAINT CK_Matches_ResultType CHECK (ResultType IN ('Played', 'NoShow')),
+    CONSTRAINT CK_Matches_RoundNumber CHECK (RoundNumber >= 1),
     CONSTRAINT CK_Matches_AutoConfirmed CHECK (AutoConfirmed IN (0, 1)),
     CONSTRAINT CK_Matches_DifferentPlayers CHECK (Player1Id <> Player2Id),
     CONSTRAINT CK_Matches_Winner CHECK (WinnerId IS NULL OR WinnerId IN (Player1Id, Player2Id)),
@@ -56,6 +60,9 @@ CREATE TABLE IF NOT EXISTS Matches (
 
 -- Schedule / results lists
 CREATE INDEX IF NOT EXISTS IX_Matches_League_Phase_PlayedAt ON Matches (LeagueId, PhaseId, PlayedAt);
+
+-- Matches page: the games of each round
+CREATE INDEX IF NOT EXISTS IX_Matches_League_Phase_Round ON Matches (LeagueId, PhaseId, RoundNumber);
 
 -- "All matches for a player": one index per player column, SQLite can use both for OR queries
 CREATE INDEX IF NOT EXISTS IX_Matches_Player1 ON Matches (Player1Id, LeagueId, PhaseId);

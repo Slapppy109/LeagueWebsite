@@ -9,10 +9,21 @@ import {
   type InviteForMe,
   type MyActiveLeague,
   type MyLeagues,
+  type MyManagedLeague,
 } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
-import { dateRange, dayOnly, elo, shortDate, signed } from '@/utils/format'
+import {
+  anyDraws,
+  armyLine,
+  dateRange,
+  dayOnly,
+  elo,
+  eloChange,
+  recordLabel,
+  recordText,
+  shortDate,
+} from '@/utils/format'
 
 // Home page: the leagues you play in or manage. Active ones as cards, finished ones in a collapsed "Archived" list.
 const notifications = useNotificationsStore()
@@ -22,6 +33,7 @@ const leagues = ref<MyLeagues | null>(null)
 const loading = ref(true)
 const error = ref('')
 const archivedOpen = ref(false)
+const managedOpen = ref(false) // Leagues you manage (site admins): closed until asked for
 
 async function load(showSpinner = true) {
   if (showSpinner) loading.value = true
@@ -133,6 +145,12 @@ async function confirmDecline() {
 }
 
 const active = computed(() => leagues.value?.active ?? [])
+// Site admins manage every league; these are the ones they don't play in.
+const managed = computed(() => leagues.value?.managed ?? [])
+const managedLine = (l: MyManagedLeague) =>
+  l.status === 'Finished' ? `Finished · ${dateRange(l.startDate, l.endDate)}` : phaseLine(l)
+const statusPill = (status: MyManagedLeague['status']) =>
+  status === 'Draft' ? 'Starting soon' : status === 'Finished' ? 'Finished' : 'Active'
 const archived = computed(() => leagues.value?.archived ?? [])
 
 function lpBreakdown(l: MyActiveLeague) {
@@ -145,9 +163,13 @@ function lpBreakdown(l: MyActiveLeague) {
   return parts.join(' ')
 }
 
-const record = (r: MyActiveLeague['record']) => `${r.wins}–${r.losses}–${r.draws}`
+// A card shows its draw count only when there is one; the archived list shows it for every league if any has one.
+const record = (r: MyActiveLeague['record']) => recordText(r)
+const archivedDraws = computed(() => anyDraws(archived.value.map((a) => a.record)))
 
-function phaseLine(l: MyActiveLeague) {
+function phaseLine(
+  l: Pick<MyActiveLeague, 'phaseNumber' | 'phaseCount' | 'pointsLimit' | 'status' | 'startDate'>,
+) {
   const parts: string[] = []
   if (l.phaseNumber) parts.push(`Phase ${l.phaseNumber} of ${l.phaseCount} · ${l.pointsLimit} pts`)
   else parts.push(l.status === 'Draft' ? 'Not started yet' : 'Between phases')
@@ -155,10 +177,11 @@ function phaseLine(l: MyActiveLeague) {
   return parts.join(' · ')
 }
 
-const playerLink = (leagueId: number, playerId: number, tab?: string) => ({
+const playerLink = (leagueId: number, playerId: number, tab?: string, hash?: string) => ({
   name: 'player',
   params: { leagueId, playerId },
   query: tab ? { tab } : {},
+  hash: hash ?? '',
 })
 </script>
 
@@ -244,19 +267,19 @@ const playerLink = (leagueId: number, playerId: number, tab?: string) => ({
                 <dd class="sub">of {{ l.playerCount }} players</dd>
               </div>
               <div class="stat">
-                <dt>Elo</dt>
-                <dd class="value">{{ elo(l.elo) }}</dd>
-                <dd class="sub">{{ signed(l.eloChangeThisPhase) }} this phase</dd>
-              </div>
-              <div class="stat">
-                <dt>League points</dt>
+                <dt><span class="long">League points</span><span class="short">Points</span></dt>
                 <dd class="value">{{ l.leaguePoints.total }}</dd>
                 <dd class="sub">{{ lpBreakdown(l) }}</dd>
               </div>
               <div class="stat">
                 <dt>Record</dt>
                 <dd class="value">{{ record(l.record) }}</dd>
-                <dd class="sub">W–L–D</dd>
+                <dd class="sub">{{ recordLabel(l.record.draws > 0) }}</dd>
+              </div>
+              <div class="stat">
+                <dt>Elo</dt>
+                <dd class="value">{{ elo(l.elo) }}</dd>
+                <dd class="sub">{{ eloChange(l.eloChangeThisPhase) }} this phase</dd>
               </div>
             </dl>
 
@@ -266,7 +289,8 @@ const playerLink = (leagueId: number, playerId: number, tab?: string) => ({
                 <strong v-if="l.nextUp">
                   vs {{ l.nextUp.opponentName
                   }}<template v-if="l.nextUp.opponentFaction">
-                    · {{ l.nextUp.opponentFaction }}</template
+                    ·
+                    {{ armyLine(l.nextUp.opponentFaction, l.nextUp.opponentDisposition) }}</template
                   >
                 </strong>
                 <strong v-else>Not paired yet</strong>
@@ -278,17 +302,110 @@ const playerLink = (leagueId: number, playerId: number, tab?: string) => ({
               >
                 <span class="dot" aria-hidden="true"></span>Result to confirm
               </RouterLink>
+              <!-- The next game is played and entered from your Matches tab. -->
+              <RouterLink
+                v-else-if="l.nextUp"
+                :to="playerLink(l.leagueId, l.playerId, 'matches', '#result')"
+                class="enter-result hit"
+                >Enter result<span class="visually-hidden">
+                  for your game against {{ l.nextUp.opponentName }}</span
+                ></RouterLink
+              >
             </div>
 
             <div class="links">
               <RouterLink :to="playerLink(l.leagueId, l.playerId)" class="btn btn-primary"
                 >Open my page</RouterLink
               >
-              <RouterLink :to="{ name: 'players', params: { leagueId: l.leagueId } }"
+              <RouterLink :to="{ name: 'matches', params: { leagueId: l.leagueId } }" class="hit"
+                >Matches</RouterLink
+              >
+              <RouterLink :to="{ name: 'players', params: { leagueId: l.leagueId } }" class="hit"
                 >Players</RouterLink
               >
             </div>
           </article>
+        </div>
+      </section>
+
+      <!-- Site admins only. Starts closed, like Archived: most visits are about the leagues you play in. -->
+      <section v-if="managed.length" class="archived" aria-labelledby="managed-title">
+        <h2 id="managed-title" class="archived-heading">
+          <button
+            type="button"
+            :aria-expanded="managedOpen"
+            aria-controls="managed-list"
+            @click="managedOpen = !managedOpen"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              class="chevron"
+              width="16"
+              height="16"
+              :class="{ open: managedOpen }"
+            >
+              <path
+                d="M6 3l5 5-5 5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span class="archived-text">
+              <span class="archived-title"
+                >Leagues you manage <span class="count">({{ managed.length }})</span></span
+              >
+              <span class="archived-sub"
+                >As a site admin you manage every league, including the ones you don't play
+                in.</span
+              >
+            </span>
+          </button>
+        </h2>
+        <div v-if="managedOpen" id="managed-list" class="managed-list">
+          <div class="cards">
+            <article v-for="l in managed" :key="l.leagueId" class="league-card managed-card">
+              <div class="card-top">
+                <div class="title-block">
+                  <h3>
+                    <RouterLink :to="{ name: 'players', params: { leagueId: l.leagueId } }">{{
+                      l.name
+                    }}</RouterLink>
+                  </h3>
+                  <p class="muted">{{ managedLine(l) }}</p>
+                </div>
+                <div class="pills">
+                  <span class="pill" :class="l.status === 'Finished' ? 'pill-draw' : 'pill-win'">{{
+                    statusPill(l.status)
+                  }}</span>
+                  <span class="pill pill-warn">Manager</span>
+                </div>
+              </div>
+              <p class="managed-count">
+                {{ l.playerCount }} {{ l.playerCount === 1 ? 'player' : 'players' }} · you don't
+                play here
+              </p>
+              <div class="links">
+                <RouterLink
+                  :to="{ name: 'players', params: { leagueId: l.leagueId } }"
+                  class="btn btn-primary"
+                  >Players</RouterLink
+                >
+                <RouterLink :to="{ name: 'matches', params: { leagueId: l.leagueId } }" class="hit"
+                  >Matches</RouterLink
+                >
+                <RouterLink
+                  v-if="l.status !== 'Finished'"
+                  :to="{ name: 'invites', query: { league: l.leagueId } }"
+                  class="hit"
+                  >Invites</RouterLink
+                >
+              </div>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -356,7 +473,7 @@ const playerLink = (leagueId: number, playerId: number, tab?: string) => ({
                     <span class="muted">&nbsp;of {{ a.playerCount }}</span>
                   </td>
                   <td class="num">{{ elo(a.elo) }}</td>
-                  <td class="num">{{ record(a.record) }}</td>
+                  <td class="num">{{ recordText(a.record, archivedDraws) }}</td>
                   <td>
                     <span v-if="a.isChampion" class="pill pill-warn">Champion</span>
                     <template v-else>{{ a.winnerName ?? '—' }}</template>
@@ -384,7 +501,7 @@ const playerLink = (leagueId: number, playerId: number, tab?: string) => ({
               <div class="muted small">{{ dateRange(a.startDate, a.endDate) }}</div>
               <div class="row-meta muted small">
                 <span>Elo {{ elo(a.elo) }}</span>
-                <span>{{ record(a.record) }}</span>
+                <span>{{ recordText(a.record, archivedDraws) }}</span>
                 <span v-if="a.isChampion" class="pill pill-warn">Champion</span>
                 <span v-else-if="a.winnerName">Winner: {{ a.winnerName }}</span>
               </div>
@@ -631,6 +748,12 @@ h3 a:hover {
   background: var(--night-700);
 }
 
+.enter-result {
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .next strong {
   font-weight: 600;
 }
@@ -665,6 +788,16 @@ h3 a:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1rem;
+}
+
+/* ---- Leagues you manage (site admins) ---- */
+.managed-list {
+  padding: 0.25rem 1.25rem 1.25rem;
+}
+
+.managed-count {
+  margin: 0;
+  font-size: 0.9rem;
 }
 
 /* ---- Archived ---- */
@@ -739,7 +872,12 @@ h3 a:hover {
 
 .archived-sub {
   font-size: 0.8rem;
+  font-weight: 400; /* not the button's bold */
   color: var(--text-muted);
+}
+
+.short {
+  display: none;
 }
 
 .desktop-table {
@@ -829,8 +967,32 @@ h3 a:hover {
     font-size: 1.1rem;
   }
 
+  /* One compact row of four stats, as on the player card, so both leagues fit on about one screen. */
   .stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+
+  .stat {
+    padding: 0.4rem 0.5rem;
+    border-radius: 8px;
+  }
+
+  .stat dt {
+    font-size: 0.62rem;
+    letter-spacing: 0.04em;
+  }
+
+  .value {
+    font-size: 1.15rem;
+  }
+
+  .sub,
+  .long {
+    display: none;
+  }
+
+  .short {
+    display: inline;
   }
 
   .archived-heading button {

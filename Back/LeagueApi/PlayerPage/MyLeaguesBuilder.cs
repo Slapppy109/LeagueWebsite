@@ -19,7 +19,7 @@ public static class MyLeaguesBuilder
             phase?.PhaseNumber, d.Phases.Count, phase?.PointsLimit, d.League.StartDate,
             summary.Rank, summary.PlayerCount, summary.Elo, summary.EloChangeThisPhase,
             summary.LeaguePoints, summary.Record,
-            next is null ? null : new MyNextUp(next.MatchId, next.OpponentId, next.OpponentName, next.OpponentFaction),
+            next is null ? null : new MyNextUp(next.MatchId, next.OpponentId, next.OpponentName, next.OpponentFaction, next.OpponentDisposition),
             resultToConfirm);
     }
 

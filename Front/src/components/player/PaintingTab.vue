@@ -26,6 +26,19 @@ const upcoming = computed(() =>
     .sort((a, b) => a.phaseNumber - b.phaseNumber),
 )
 
+// "Phases 3 and 4 (1500 and 2000 pts) open later. You'll be asked for a before photo when each starts."
+const upcomingText = computed(() => {
+  const list = upcoming.value
+  if (!list.length) return ''
+  const join = (xs: string[]) =>
+    xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`
+  const names = join(list.map((p) => String(p.phaseNumber)))
+  const pts = join(list.map((p) => String(p.pointsLimit)))
+  return list.length === 1
+    ? `Phase ${names} (${pts} pts) opens later. You'll be asked for a before photo when it starts.`
+    : `Phases ${names} (${pts} pts) open later. You'll be asked for a before photo when each starts.`
+})
+
 const input = ref<HTMLInputElement | null>(null)
 const target = ref<{ phaseId: number; slot: 'before' | 'after' } | null>(null)
 const busy = ref(false)
@@ -162,14 +175,9 @@ function statusPill(p: PaintPhase) {
         <p v-if="error?.phaseId === p.phaseId" class="form-error" role="alert">{{ error.text }}</p>
         <p v-if="p.canUpload" class="hint">JPEG, PNG or WebP, up to 10 MB.</p>
       </section>
-
-      <section v-for="p in upcoming" :key="p.id" class="card">
-        <h2 class="upcoming-title">{{ p.name }} · {{ p.pointsLimit }} pts</h2>
-        <p class="muted">
-          Opens when {{ p.name }} starts. You'll be asked for a before photo first.
-        </p>
-      </section>
     </div>
+    <!-- Phases that haven't started share one line instead of a card each. -->
+    <p v-if="upcoming.length" class="muted upcoming">{{ upcomingText }}</p>
   </div>
 </template>
 
@@ -259,12 +267,19 @@ figcaption {
   margin-top: 0.5rem;
 }
 
-.upcoming-title {
-  margin: 0 0 0.4rem;
-  font-size: 1.05rem;
+.upcoming {
+  margin: 1rem 0 0;
+  font-size: 0.9rem;
 }
 
 .small {
   font-size: 0.85rem;
+}
+
+/* Phones: the upload buttons share the full width instead of stacking at different sizes. */
+@media (max-width: 560px) {
+  .upload .btn {
+    flex: 1 1 100%;
+  }
 }
 </style>

@@ -17,6 +17,7 @@ PRAGMA foreign_keys = ON;
 .read Tables/LeagueRules.sql
 .read Tables/Invites.sql
 .read Tables/Matches.sql
+.read Tables/PhaseRounds.sql
 .read Tables/MatchArmies.sql
 .read Tables/RatingHistory.sql
 .read Tables/PhaseRosters.sql

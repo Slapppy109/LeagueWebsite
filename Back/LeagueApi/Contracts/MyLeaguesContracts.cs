@@ -3,10 +3,17 @@ using LeagueApi.Data.Enums;
 namespace LeagueApi.Contracts;
 
 /// <summary>The signed-in player's leagues: Active (and Draft) leagues as cards, Finished leagues as archived rows.</summary>
-public record MyLeagues(List<MyActiveLeague> Active, List<MyArchivedLeague> Archived);
+/// <summary>Managed: site admins only, the leagues they don't play in (an admin manages every league).</summary>
+public record MyLeagues(List<MyActiveLeague> Active, List<MyArchivedLeague> Archived, List<MyManagedLeague> Managed);
+
+/// <summary>A league a site admin manages but doesn't play in: no personal stats, just where the league stands.</summary>
+public record MyManagedLeague(
+    int LeagueId, string Name, LeagueStatus Status,
+    int? PhaseNumber, int PhaseCount, int? PointsLimit,
+    DateOnly? StartDate, DateOnly? EndDate, int PlayerCount);
 
 /// <summary>NextUp is null when the player has no scheduled game in the active phase ("Not paired yet").</summary>
-public record MyNextUp(int MatchId, int OpponentId, string OpponentName, string? OpponentFaction);
+public record MyNextUp(int MatchId, int OpponentId, string OpponentName, string? OpponentFaction, ForceDisposition? OpponentDisposition);
 
 public record MyActiveLeague(
     int LeagueId, string Name, LeagueStatus Status, MemberRole Role, int PlayerId,

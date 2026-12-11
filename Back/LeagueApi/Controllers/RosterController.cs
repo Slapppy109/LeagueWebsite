@@ -31,6 +31,7 @@ public class RosterController(LeagueDbContext db, CurrentPlayer currentPlayer) :
         var faction = request.Faction?.Trim();
         var list = request.List?.Trim();
         if (string.IsNullOrEmpty(faction) || faction.Length > 100) return Problem(detail: "Choose a faction.", statusCode: 400);
+        if (request.ForceDisposition is null) return Problem(detail: "Pick your force disposition.", statusCode: 400);
         if (string.IsNullOrEmpty(list)) return Problem(detail: "Paste your list or a link to it.", statusCode: 400);
         if (list.Length > MaxListLength) return Problem(detail: $"The list is too long (max {MaxListLength:N0} characters).", statusCode: 400);
         if (request.TotalPoints <= 0 || request.TotalPoints > phase.PointsLimit)
@@ -60,6 +61,7 @@ public class RosterController(LeagueDbContext db, CurrentPlayer currentPlayer) :
         roster.ListText = isLink ? null : list;
         roster.ListUrl = isLink ? list : null;
         roster.TotalPoints = request.TotalPoints;
+        roster.ForceDisposition = request.ForceDisposition;
         roster.UpdatedAt = DateTime.UtcNow;
 
         await db.SaveChangesAsync(ct);

@@ -3,11 +3,13 @@ import { computed, ref } from 'vue'
 import {
   ApiError,
   updateRoster,
+  FORCE_DISPOSITIONS,
+  type ForceDisposition,
   type LeagueDetail,
   type PlayerRosters,
   type UsedRoster,
 } from '@/api/client'
-import { shortDate } from '@/utils/format'
+import { armyLine, shortDate } from '@/utils/format'
 
 // Current roster (plain text, or a link) with an edit form for the owner, and every list used in league games.
 const props = defineProps<{ league: LeagueDetail; rosters: PlayerRosters; isMe: boolean }>()
@@ -21,6 +23,7 @@ const format = ref<'text' | 'link'>('text')
 const draftText = ref('')
 const draftLink = ref('')
 const faction = ref('')
+const disposition = ref<ForceDisposition | ''>('')
 const points = ref<string | number>('')
 const error = ref('')
 const saving = ref(false)
@@ -32,6 +35,7 @@ function startEdit() {
   draftText.value = c.listText ?? ''
   draftLink.value = c.listUrl ?? ''
   faction.value = c.faction ?? ''
+  disposition.value = c.forceDisposition ?? ''
   points.value = c.totalPoints != null ? String(c.totalPoints) : ''
   error.value = ''
   saved.value = false
@@ -43,6 +47,7 @@ async function save() {
   const total = Number(points.value)
   const list = (format.value === 'text' ? draftText.value : draftLink.value).trim()
   if (!faction.value.trim()) return void (error.value = 'Enter your faction.')
+  if (!disposition.value) return void (error.value = 'Pick your force disposition.')
   if (!Number.isInteger(total) || total < 1 || total > limit)
     return void (error.value = `Total points must be a whole number from 1 to ${limit}.`)
   if (!list)
@@ -54,7 +59,7 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    await updateRoster(props.league.id, faction.value.trim(), total, list)
+    await updateRoster(props.league.id, faction.value.trim(), total, list, disposition.value)
     editing.value = false
     saved.value = true
     emit('changed')
@@ -100,7 +105,8 @@ function usedWhen(r: UsedRoster) {
 
       <template v-if="!editing">
         <p v-if="hasRoster" class="muted meta">
-          {{ current.faction }} · {{ current.totalPoints }} / {{ current.pointsLimit }} pts · since
+          {{ armyLine(current.faction, current.forceDisposition) }} · {{ current.totalPoints }} /
+          {{ current.pointsLimit }} pts · since
           {{ shortDate(current.updatedAt) }}
         </p>
         <p v-else class="muted meta">
@@ -181,6 +187,19 @@ function usedWhen(r: UsedRoster) {
             <input id="roster-faction" v-model="faction" maxlength="100" autocomplete="off" />
           </div>
           <div class="form-field">
+            <label for="roster-disposition">Force disposition</label>
+            <select
+              id="roster-disposition"
+              v-model="disposition"
+              aria-describedby="disposition-hint"
+            >
+              <option value="" disabled>Choose…</option>
+              <option v-for="d in FORCE_DISPOSITIONS" :key="d.value" :value="d.value">
+                {{ d.label }}
+              </option>
+            </select>
+          </div>
+          <div class="form-field">
             <label for="roster-points">Total points</label>
             <input
               id="roster-points"
@@ -193,6 +212,10 @@ function usedWhen(r: UsedRoster) {
           </div>
         </div>
 
+        <p id="disposition-hint" class="hint">
+          The one you usually play with this list. You can pick a different one for each game when
+          you enter its result.
+        </p>
         <p v-if="error" class="form-error" role="alert">{{ error }}</p>
         <div class="btn-row">
           <button type="submit" class="btn btn-primary" :disabled="saving">Save roster</button>
@@ -213,19 +236,21 @@ function usedWhen(r: UsedRoster) {
               r.label
             }}</span>
           </div>
-          <div class="muted small">{{ r.faction }} · {{ usedWhen(r) }}</div>
+          <div class="muted small">
+            {{ armyLine(r.faction, r.forceDisposition) }} · {{ usedWhen(r) }}
+          </div>
           <a
             v-if="r.listUrl"
             :href="r.listUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="small"
+            class="small hit"
             >View list</a
           >
           <template v-else-if="r.listText">
             <button
               type="button"
-              class="link-button small"
+              class="link-button small hit"
               :aria-expanded="openLists.has(i)"
               @click="toggleList(i)"
             >
@@ -360,7 +385,7 @@ function usedWhen(r: UsedRoster) {
 
 .pair {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 10rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 12rem) 9rem;
   gap: 0.875rem;
 }
 
@@ -394,6 +419,16 @@ function usedWhen(r: UsedRoster) {
 @media (max-width: 900px) {
   .roster {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .pair .form-field:first-child {
+    grid-column: 1 / -1;
   }
 }
 </style>

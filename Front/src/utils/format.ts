@@ -1,3 +1,4 @@
+import { dispositionLabel, type ForceDisposition, type LeagueDetail } from '@/api/client'
 // Small display helpers shared by the league pages.
 
 const dayFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
@@ -33,8 +34,11 @@ export function relativeDay(iso: string): string {
   return dayFormat.format(date)
 }
 
-/** 1517.3 → "1517.3" */
-export const elo = (value: number) => value.toFixed(1)
+/** Elo is shown as a whole number: 1517.3 → "1517". (The API keeps the decimals so rounding never drifts.) */
+export const elo = (value: number) => String(Math.round(value))
+
+/** An Elo change as a whole number with its sign: +11.9 → "+12", −0.4 → "0". */
+export const eloChange = (value: number) => signed(Math.round(value), 0)
 
 /** +11.9 / −8.7 (real minus sign) */
 export function signed(value: number, digits = 1): string {
@@ -83,3 +87,64 @@ export function dateRange(start: string | null, end: string | null): string {
   const startText = sameYear ? dayOnly(start) : longDayFormat.format(new Date(`${start}T00:00:00Z`))
   return `${startText} – ${endText}`
 }
+
+/**
+ * "Necrons · Purge the Foe": a faction with its Force Disposition, the way the site shows an army everywhere.
+ * Either part may be missing (older rosters have no disposition).
+ */
+export function armyLine(
+  faction: string | null | undefined,
+  disposition: ForceDisposition | null | undefined,
+): string {
+  return [faction, dispositionLabel(disposition)].filter(Boolean).join(' · ')
+}
+
+/**
+ * The second line under a league's name (league switcher, page subtitles):
+ * "Phase 2 · 1000 pts · started Nov 18", "Starting soon", or a finished league's dates.
+ */
+export function leagueSubLine(league: LeagueDetail): string {
+  if (league.status === 'Finished')
+    return dateRange(league.startDate, league.endDate ?? league.phases.at(-1)?.endDate ?? null)
+  const phase = league.phases.find((p) => p.id === league.currentPhaseId)
+  if (phase)
+    return `Phase ${phase.phaseNumber} · ${phase.pointsLimit} pts · started ${dayOnly(league.startDate)}`
+  return league.status === 'Draft' ? 'Starting soon' : `Started ${dayOnly(league.startDate)}`
+}
+
+const deadlineDay = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+})
+const deadlineTime = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+
+/** A deadline in the viewer's time zone: "Sun, Dec 14 · 11:59 PM" */
+export function deadline(iso: string): string {
+  const date = new Date(iso)
+  return `${deadlineDay.format(date)} · ${deadlineTime.format(date)}`
+}
+
+/** "5 days left", "1 day left", "3 hours left", "Less than an hour left" or "Past the deadline" */
+export function timeLeft(iso: string, now = new Date()): string {
+  const ms = new Date(iso).getTime() - now.getTime()
+  if (ms <= 0) return 'Past the deadline'
+  const hours = Math.floor(ms / 3_600_000)
+  if (hours < 1) return 'Less than an hour left'
+  if (hours < 24) return `${hours} ${hours === 1 ? 'hour' : 'hours'} left`
+  const days = Math.floor(hours / 24)
+  return `${days} ${days === 1 ? 'day' : 'days'} left`
+}
+
+type WinLossDraw = { wins: number; losses: number; draws: number }
+
+/** "7–2–1", or "7–2" when there are no draws to show. Lists pass one `showDraws` for every row so columns line up. */
+export function recordText(r: WinLossDraw, showDraws = r.draws > 0): string {
+  return showDraws ? `${r.wins}–${r.losses}–${r.draws}` : `${r.wins}–${r.losses}`
+}
+
+/** The label that goes with recordText: "W–L–D" or "W–L". */
+export const recordLabel = (showDraws: boolean) => (showDraws ? 'W–L–D' : 'W–L')
+
+/** Whether any record in a list has a draw (then the whole list shows the draw count). */
+export const anyDraws = (records: WinLossDraw[]) => records.some((r) => r.draws > 0)

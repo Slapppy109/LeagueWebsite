@@ -27,7 +27,7 @@ public static class PlayerPageBuilder
             {
                 var s = d.Standings.FirstOrDefault(r => r.PlayerId == m.PlayerId);
                 return new PlayerListItem(
-                    m.PlayerId, Name(d, m.PlayerId), Faction(d, m.PlayerId, d.ActivePhase?.Id),
+                    m.PlayerId, Name(d, m.PlayerId), Faction(d, m.PlayerId, d.ActivePhase?.Id), Disposition(d, m.PlayerId, d.ActivePhase?.Id),
                     m.CurrentElo, s?.TotalPoints ?? 0, s?.Position ?? 0, m.Role, m.PlayerId == viewerId,
                     ListRecord(d, m.PlayerId));
             })
@@ -89,7 +89,7 @@ public static class PlayerPageBuilder
 
         return new PlayerSummary(
             playerId, Name(d, playerId), avatarUrl, member.Role, isMe,
-            Faction(d, playerId, active?.Id),
+            Faction(d, playerId, active?.Id), Disposition(d, playerId, active?.Id),
             member.CurrentElo, changeThisPhase, peak,
             standing?.Position ?? 0, d.Members.Count,
             new LeaguePointsBreakdown(standing?.TotalPoints ?? 0, standing?.MatchPoints ?? 0, standing?.PaintPoints ?? 0, standing?.AdjustmentPoints ?? 0),
@@ -141,7 +141,8 @@ public static class PlayerPageBuilder
         {
             var opponentId = next.Player1Id == playerId ? next.Player2Id : next.Player1Id;
             nextUp = new NextUpMatch(next.Id, active!.Id, active.Name, active.PointsLimit,
-                opponentId, Name(d, opponentId), Faction(d, opponentId, active.Id), isMe);
+                opponentId, Name(d, opponentId), Faction(d, opponentId, active.Id), Disposition(d, opponentId, active.Id),
+                Disposition(d, playerId, active.Id), isMe);
         }
 
         var submitted = d.Matches.Where(m => m.SubmittedAt is not null && m.Status != MatchStatus.Cancelled).ToList();
@@ -170,11 +171,13 @@ public static class PlayerPageBuilder
     {
         var side = Side(m, playerId);
         var status = m.ConfirmedAt is not null ? "Confirmed" : m.Status == MatchStatus.Disputed ? "Disputed" : "AwaitingConfirmation";
-        var opponentFaction = d.Armies.FirstOrDefault(a => a.MatchId == m.Id && a.PlayerId == side.OpponentId)?.Faction
-            ?? Faction(d, side.OpponentId, m.PhaseId);
+        var opponentArmy = d.Armies.FirstOrDefault(a => a.MatchId == m.Id && a.PlayerId == side.OpponentId);
+        var myArmy = d.Armies.FirstOrDefault(a => a.MatchId == m.Id && a.PlayerId == playerId);
+        var opponentFaction = opponentArmy?.Faction ?? Faction(d, side.OpponentId, m.PhaseId);
         var noShow = m.ResultType == MatchResultType.NoShow;
         return new MatchRow(
             m.Id, m.PlayedAt, side.OpponentId, Name(d, side.OpponentId), opponentFaction,
+            opponentArmy?.ForceDisposition, myArmy?.ForceDisposition,
             side.Result, side.MyVp, side.OpponentVp,
             d.Ratings.FirstOrDefault(r => r.MatchId == m.Id)?.Delta,
             side.MyLp, m.BattleReportUrl, status,
@@ -195,7 +198,7 @@ public static class PlayerPageBuilder
         var rosterLock = RosterLockFor(d, playerId, isMe);
 
         var current = new CurrentRoster(
-            roster?.Faction, roster?.ListText, roster?.ListUrl, roster?.TotalPoints, active?.PointsLimit,
+            roster?.Faction, roster?.ForceDisposition, roster?.ListText, roster?.ListUrl, roster?.TotalPoints, active?.PointsLimit,
             active?.Id, active?.Name, roster?.UpdatedAt,
             CanEdit: isMe && rosterLock.CanEdit, LockReason: rosterLock.Reason);
 
@@ -203,15 +206,16 @@ public static class PlayerPageBuilder
         var used = d.Matches.Where(m => m.SubmittedAt is not null && m.Status != MatchStatus.Cancelled).ToDictionary(m => m.Id);
         var history = d.Armies
             .Where(a => a.PlayerId == playerId && used.ContainsKey(a.MatchId))
-            .GroupBy(a => (a.Faction, Text: Clean(a.ListText), Url: Clean(a.ListUrl), a.TotalPoints))
+            .GroupBy(a => (a.Faction, a.ForceDisposition, Text: Clean(a.ListText), Url: Clean(a.ListUrl), a.TotalPoints))
             .Select(g =>
             {
                 var games = g.Select(a => used[a.MatchId]).ToList();
                 var dates = games.Select(m => m.PlayedAt ?? m.SubmittedAt).ToList();
                 var phaseNames = d.Phases.Where(p => games.Any(m => m.PhaseId == p.Id)).Select(p => p.Name).ToList();
-                var isCurrent = latest is not null && latest.Faction == g.Key.Faction && Clean(latest.ListText) == g.Key.Text
+                var isCurrent = latest is not null && latest.Faction == g.Key.Faction && latest.ForceDisposition == g.Key.ForceDisposition
+                                && Clean(latest.ListText) == g.Key.Text
                                 && Clean(latest.ListUrl) == g.Key.Url && latest.TotalPoints == g.Key.TotalPoints;
-                return new UsedRoster(g.Key.Faction, g.Key.Text, g.Key.Url, g.Key.TotalPoints, phaseNames,
+                return new UsedRoster(g.Key.Faction, g.Key.ForceDisposition, g.Key.Text, g.Key.Url, g.Key.TotalPoints, phaseNames,
                     dates.Min(), dates.Max(), isCurrent ? "Current" : "Retired");
             })
             .OrderByDescending(r => r.LastUsed)
@@ -294,6 +298,11 @@ public static class PlayerPageBuilder
     private static string? Faction(PlayerPageData d, int playerId, int? phaseId) =>
         (phaseId is null ? null : d.Rosters.FirstOrDefault(r => r.PhaseId == phaseId && r.PlayerId == playerId)?.Faction)
         ?? LatestRoster(d, playerId)?.Faction;
+
+    /// <summary>The player's usual Force Disposition in the given phase, or in their most recent roster.</summary>
+    private static ForceDisposition? Disposition(PlayerPageData d, int playerId, int? phaseId) =>
+        (phaseId is null ? null : d.Rosters.FirstOrDefault(r => r.PhaseId == phaseId && r.PlayerId == playerId))?.ForceDisposition
+        ?? LatestRoster(d, playerId)?.ForceDisposition;
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }

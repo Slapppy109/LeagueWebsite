@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import * as api from '@/api/client'
+import LeagueSelector from '@/components/LeagueSelector.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useLeagueStore } from '@/stores/league'
 import { shortDate } from '@/utils/format'
 
 // League managers (and admins) send one-use invite links and keep track of them here.
 // Only the code's hash is stored, so a link is shown once: right after it is created or replaced.
 const auth = useAuthStore()
+const leagueStore = useLeagueStore()
 const route = useRoute()
-const router = useRouter()
 
 const NO_LEAGUE = 0 // admins can invite someone without putting them in a league
 const EXPIRY_CHOICES = [3, 7, 14, 30]
@@ -36,35 +38,50 @@ const loading = ref(true)
 const loadError = ref('')
 
 // ---- Which league ----
-// Picked from ?league=, otherwise the first active league you manage.
-const leagueChoices = computed(() => {
+// Chosen with the site's league selector, limited to the leagues you can invite to (admins: every league, plus "No
+// league"). ?league= in the address wins; otherwise the latest active league you're part of that you can invite to.
+const mine = ref<api.MyLeagues | null>(null)
+const allowedIds = computed(() => options.value?.leagues.map((l) => l.id) ?? [])
+const noLeagueChoice = computed(() =>
+  options.value?.canInviteWithoutLeague
+    ? { id: NO_LEAGUE, name: 'No league', sub: 'Site access only' }
+    : null,
+)
+const newest = <T extends { startDate: string | null }>(list: T[]) =>
+  [...list].sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))[0]
+const defaultLeagueId = computed(() => {
   const o = options.value
-  if (!o) return []
+  if (!o) return null
+  const allowed = new Set(allowedIds.value)
+  const playing = (mine.value?.active ?? []).filter((l) => allowed.has(l.leagueId))
+  const managed = (mine.value?.managed ?? []).filter(
+    (l) => allowed.has(l.leagueId) && l.status !== 'Finished',
+  )
+  const pick =
+    newest(playing.filter((l) => l.status === 'Active')) ??
+    newest(managed.filter((l) => l.status === 'Active')) ??
+    newest(playing) ??
+    newest(managed)
+  if (pick) return pick.leagueId
   const rank = (s: api.LeagueStatus) => (s === 'Active' ? 0 : s === 'Draft' ? 1 : 2)
-  const list = [...o.leagues]
-    .sort((a, b) => rank(a.status) - rank(b.status) || a.name.localeCompare(b.name))
-    .map((l) => ({ id: l.id, name: l.status === 'Active' ? l.name : `${l.name} (${l.status})` }))
-  if (o.canInviteWithoutLeague) list.push({ id: NO_LEAGUE, name: 'No league (site access only)' })
-  return list
+  const first = [...o.leagues].sort((a, b) => rank(a.status) - rank(b.status))[0]
+  return first?.id ?? (o.canInviteWithoutLeague ? NO_LEAGUE : null)
 })
 const leagueId = computed(() => {
-  const asked = Number(route.query.league)
-  const choices = leagueChoices.value
-  return choices.some((c) => c.id === asked) ? asked : (choices[0]?.id ?? null)
+  const raw = route.query.league
+  const asked = Number(raw)
+  if (typeof raw === 'string' && raw !== '') {
+    if (allowedIds.value.includes(asked)) return asked
+    if (asked === NO_LEAGUE && options.value?.canInviteWithoutLeague) return NO_LEAGUE
+  }
+  return defaultLeagueId.value
 })
-const leagueName = computed(
-  () => leagueChoices.value.find((c) => c.id === leagueId.value)?.name ?? '',
-)
 const isManagerHere = computed(
   () => !!auth.user?.leagues.some((l) => l.leagueId === leagueId.value && l.role === 'Manager'),
 )
 const roleText = computed(() =>
-  isManagerHere.value ? "you're a league manager" : "you're a site admin",
+  isManagerHere.value ? "You're a league manager here" : "You're a site admin",
 )
-function pickLeague(event: Event) {
-  const id = Number((event.target as HTMLSelectElement).value)
-  router.replace({ query: { ...route.query, league: String(id) } })
-}
 
 onMounted(async () => {
   if (!auth.canInvite) {
@@ -72,7 +89,10 @@ onMounted(async () => {
     return
   }
   try {
-    options.value = await api.getInviteOptions()
+    // Both before choosing a league, so the default is right the first time.
+    const [o, m] = await Promise.all([api.getInviteOptions(), api.getMyLeagues()])
+    mine.value = m
+    options.value = o
     if (leagueId.value === null) loading.value = false
   } catch (e) {
     loadError.value = message(e, 'Could not load your leagues.')
@@ -86,6 +106,8 @@ async function loadInvites() {
 }
 
 watch(leagueId, async (id) => {
+  // A league picked here becomes the selected league for the rest of the site too.
+  if (id !== null && id !== NO_LEAGUE && route.query.league !== undefined) leagueStore.select(id)
   if (id === null) {
     loading.value = false
     return
@@ -218,14 +240,11 @@ const matches = (i: api.InviteSummary, f: Filter) =>
   (f === 'Joined' && i.status === 'Accepted') ||
   (f === 'Expired' && (i.status === 'Expired' || i.status === 'Revoked' || i.status === 'Declined'))
 const shown = computed(() => invites.value.filter((i) => matches(i, filter.value)))
-const counts = computed(() => ({
-  waiting: invites.value.filter((i) => matches(i, 'Waiting')).length,
-  joined: invites.value.filter((i) => matches(i, 'Joined')).length,
-  expired: invites.value.filter((i) => matches(i, 'Expired')).length,
-}))
+const countFor = (f: Filter) => invites.value.filter((i) => matches(i, f)).length
 
 const title = (i: api.InviteSummary) =>
-  i.note || (i.invitedPlayerName ? `For ${i.invitedPlayerName}` : `Invite #${i.id}`)
+  i.note ||
+  (i.invitedPlayerName ? `For ${i.invitedPlayerName}` : `Link created ${shortDate(i.createdAt)}`)
 function expiresText(iso: string) {
   const days = Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000)
   return days <= 1 ? 'Expires within a day' : `Expires in ${days} days`
@@ -302,19 +321,19 @@ async function confirmDialog() {
 
 <template>
   <div class="invites-page">
-    <div class="title">
-      <h1>Invites</h1>
-      <p v-if="auth.canInvite && leagueId !== null" class="muted league-line">
-        For
-        <template v-if="leagueChoices.length > 1">
-          <label for="invite-league" class="visually-hidden">League</label>
-          <select id="invite-league" class="league-pick" :value="leagueId" @change="pickLeague">
-            <option v-for="c in leagueChoices" :key="c.id" :value="c.id">{{ c.name }}</option>
-          </select>
-        </template>
-        <strong v-else>{{ leagueName }}</strong>
-        · {{ roleText }}
-      </p>
+    <div class="top">
+      <div class="title">
+        <h1>Invites</h1>
+        <p v-if="auth.canInvite && leagueId !== null" class="muted league-line">{{ roleText }}</p>
+      </div>
+      <LeagueSelector
+        v-if="auth.canInvite && leagueId !== null && mine"
+        :mine="mine"
+        :current-id="leagueId"
+        route-name="invites"
+        :allowed="allowedIds"
+        :extra="noLeagueChoice"
+      />
     </div>
 
     <section v-if="!auth.canInvite" class="card no-access">
@@ -334,7 +353,7 @@ async function confirmDialog() {
       </svg>
       <h2>Only league managers can send invites</h2>
       <p class="muted">Ask your league manager if you'd like to bring someone into the league.</p>
-      <RouterLink to="/" class="btn">Back to My leagues</RouterLink>
+      <RouterLink to="/leagues" class="btn">Back to My leagues</RouterLink>
     </section>
 
     <template v-else>
@@ -356,7 +375,7 @@ async function confirmDialog() {
               Send a link
             </button>
             <button type="button" :aria-pressed="mode === 'player'" @click="pickMode('player')">
-              Invite someone with an account
+              Invite an existing player
             </button>
           </div>
           <p class="muted intro">
@@ -444,21 +463,6 @@ async function confirmDialog() {
           </div>
         </section>
 
-        <div class="stats">
-          <div class="stat">
-            <div class="stat-label">Waiting</div>
-            <div class="stat-value">{{ counts.waiting }}</div>
-          </div>
-          <div class="stat">
-            <div class="stat-label">Joined</div>
-            <div class="stat-value">{{ counts.joined }}</div>
-          </div>
-          <div class="stat">
-            <div class="stat-label">Expired</div>
-            <div class="stat-value">{{ counts.expired }}</div>
-          </div>
-        </div>
-
         <section class="card list-card" aria-labelledby="list-title">
           <div class="list-head">
             <h2 id="list-title">Invites</h2>
@@ -470,7 +474,7 @@ async function confirmDialog() {
                 :aria-pressed="filter === f"
                 @click="filter = f"
               >
-                {{ f }}
+                {{ f }}<span v-if="f !== 'All'" class="count">{{ countFor(f) }}</span>
               </button>
             </div>
           </div>
@@ -655,21 +659,19 @@ h1 {
   margin: 0.25rem 0 0;
 }
 
-.league-line strong {
-  color: var(--text);
-  font-weight: 600;
+.top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
 }
 
-.league-pick {
-  min-height: 2.25rem;
-  max-width: 100%;
-  padding: 0.2rem 0.5rem;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-weight: 600;
+@media (max-width: 720px) {
+  .top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.875rem;
+  }
 }
 
 h2 {
@@ -705,6 +707,29 @@ h2 {
 /* ---- Create ---- */
 .mode {
   margin: 0.6rem 0 0.25rem;
+}
+
+/* Phones: the two choices sit side by side at equal width instead of wrapping onto a second grey line. */
+@media (max-width: 720px) {
+  .segmented.mode {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .segmented.mode button {
+    padding: 0.35rem 0.5rem;
+    line-height: 1.25;
+  }
+}
+
+/* How many invites each filter shows, e.g. "Waiting 2". */
+.count {
+  margin-left: 0.35rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  font-weight: 400;
 }
 
 .form-field select {
@@ -818,32 +843,6 @@ h2 {
   border: 1px solid var(--border);
   font-size: 0.82rem;
   overflow-wrap: anywhere;
-}
-
-/* ---- Stats ---- */
-.stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.5rem;
-}
-
-.stat {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 0.6rem 0.875rem;
-}
-
-.stat-label {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-}
-
-.stat-value {
-  font-size: 1.4rem;
-  font-weight: 700;
 }
 
 /* ---- List ---- */

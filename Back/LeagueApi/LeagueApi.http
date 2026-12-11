@@ -57,6 +57,12 @@ Accept: application/json
 
 ###
 
+# Matches page: current round with its deadline, then every earlier round
+GET {{LeagueApi_HostAddress}}/api/leagues/{{leagueId}}/matches
+Accept: application/json
+
+###
+
 GET {{LeagueApi_HostAddress}}/api/leagues/{{leagueId}}/players/{{playerId}}/rosters
 Accept: application/json
 
@@ -74,6 +80,7 @@ Content-Type: application/json
 
 {
   "faction": "Necrons",
+  "forceDisposition": "PurgeTheFoe",
   "totalPoints": 995,
   "list": "https://www.example.com/my-list"
 }
@@ -86,7 +93,9 @@ Content-Type: application/json
 {
   "myVp": 84,
   "opponentVp": 55,
-  "battleReportUrl": "https://www.youtube.com/watch?v=example"
+  "battleReportUrl": "https://www.youtube.com/watch?v=example",
+  "myDisposition": "PurgeTheFoe",
+  "opponentDisposition": "Disruption"
 }
 
 ###
