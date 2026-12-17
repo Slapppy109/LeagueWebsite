@@ -845,6 +845,8 @@ export interface CreateLeagueRequest {
   managerPlayerId: number | null
   usesPhases: boolean
   roundLengthDays: number
+  /** Pairings: round robin until the first phase at this points limit, then Swiss (ignored without phases). */
+  swissFromPoints: number
   timeZone: string
   phases: CreatePhaseRequest[]
 }
@@ -872,3 +874,175 @@ export const deletePlayer = (playerId: number) => apiDelete(`/admin/players/${pl
 /** From a reset link: sets the new password. Returns the account's email for signing in. */
 export const resetPassword = (userId: string, token: string, password: string) =>
   apiPost<{ email: string }>('/auth/reset-password', { userId, token, password })
+
+// ---------- Manage page (a league's managers and site admins; Back/LeagueApi/Contracts/ManageContracts.cs) ----------
+
+export interface ManagePhase {
+  id: number
+  phaseNumber: number
+  name: string
+  pointsLimit: number
+  maxPaintPoints: number
+  status: PhaseStatus
+  /** When photos stop being accepted (UTC); null when a manager ends the phase by hand. */
+  uploadsCloseAt: string | null
+}
+
+/** One player's painting for the phase. pointsAwarded null: not scored yet. Photos load from /api/photos/{id}. */
+export interface ManagePaintRow {
+  playerId: number
+  displayName: string
+  beforePhotoId: string | null
+  afterPhotoId: string | null
+  pointsAwarded: number | null
+  awardedAt: string | null
+}
+
+export interface ManagePainting {
+  phase: ManagePhase
+  players: ManagePaintRow[]
+}
+
+/** Points is signed: negative for a deduction, positive for a reward. */
+export interface ManageAdjustment {
+  id: number
+  createdAt: string
+  playerId: number
+  playerName: string
+  points: number
+  reason: string
+  issuedByName: string
+  revoked: boolean
+}
+
+export interface PairingPlayer {
+  playerId: number
+  displayName: string
+  rank: number
+  leaguePoints: number
+  /** Wins as on the Player page (wins by default included). */
+  wins: number
+  elo: number
+}
+
+/** A round of the league. leagueRound counts through every phase (round 8 of 16). */
+export interface PairingSlot {
+  leagueRound: number
+  phaseId: number
+  phaseNumber: number
+  roundNumber: number
+  pointsLimit: number
+  startsOn: string | null
+  playBy: string | null
+}
+
+/** byePlayerId: the one player with no game, when there is exactly one. */
+export interface PairingRound {
+  slot: PairingSlot
+  games: { player1Id: number; player2Id: number }[]
+  byePlayerId: number | null
+}
+
+/** A game of the round the next Swiss round waits for. */
+export interface PairingOpenGame {
+  matchId: number
+  player1Id: number
+  player2Id: number
+  state: 'Entered' | 'NotPlayed' | 'Disputed'
+}
+
+/**
+ * The league's pairing plan: round robin until swissStartRound, then Swiss (past the last round: round robin
+ * throughout). Pairing happens by itself on the server. Round numbers are leagueRound values; nextRound is the first
+ * round that hasn't started. futureRounds: round-robin rounds drawn ahead. waitingOnRound: the started round the next
+ * Swiss round (nextSwissRound) waits for, with its games still open.
+ */
+export interface PairingPlan {
+  usesPhases: boolean
+  swissFromPoints: number
+  swissStartRound: number
+  defaultSwissStartRound: number
+  changed: boolean
+  rounds: PairingSlot[]
+  nextRound: number | null
+  canChangePlan: boolean
+  futureRounds: PairingRound[]
+  nextSwissRound: number | null
+  waitingOnRound: number | null
+  waitingOnGames: number
+  openGames: PairingOpenGame[]
+  players: PairingPlayer[]
+}
+
+/**
+ * A disputed result on the Disputes tab. resultType "Played": VP as entered (winnerId null for a draw); "NoShow":
+ * noShowPlayerId didn't turn up, by enteredBy's report. disputedAt/reason are null for disputes made before the
+ * dispute details were stored. holdsUpSwiss: the next Swiss round waits for this game.
+ */
+export interface ManageDispute {
+  matchId: number
+  round: PairingSlot | null
+  player1Id: number
+  player1Name: string
+  player2Id: number
+  player2Name: string
+  resultType: 'Played' | 'NoShow'
+  player1VP: number | null
+  player2VP: number | null
+  winnerId: number | null
+  noShowPlayerId: number | null
+  enteredById: number | null
+  enteredByName: string | null
+  enteredAt: string | null
+  disputedById: number | null
+  disputedByName: string | null
+  disputedAt: string | null
+  reason: string | null
+  mission: string | null
+  battleReportUrl: string | null
+  holdsUpSwiss: boolean
+}
+
+export type DisputeRemedy = 'Keep' | 'Change' | 'NoShow' | 'Void'
+export const SETTLE_MESSAGE_MAX = 280
+
+export interface RulesVersion {
+  version: number
+  fileName: string
+  markdown: string
+  publishedAt: string
+  publishedByName: string
+}
+
+export const ADJUST_MAX_POINTS = 10
+export const ADJUST_REASON_MAX = 140
+export const RULES_MAX_BYTES = 200 * 1024
+
+const managePath = (leagueId: number) => `/leagues/${leagueId}/manage`
+
+export const getManagePainting = (leagueId: number) =>
+  apiGet<ManagePainting>(`${managePath(leagueId)}/painting`)
+export const awardPaintPoints = (leagueId: number, playerId: number, phaseId: number, points: number) =>
+  apiPut<ManagePaintRow>(`${managePath(leagueId)}/painting/${playerId}`, { phaseId, points })
+export const getAdjustments = (leagueId: number) =>
+  apiGet<ManageAdjustment[]>(`${managePath(leagueId)}/adjustments`)
+export const adjustPoints = (leagueId: number, playerId: number, points: number, reason: string) =>
+  apiPost<ManageAdjustment>(`${managePath(leagueId)}/adjustments`, { playerId, points, reason })
+export const getPairings = (leagueId: number) => apiGet<PairingPlan>(`${managePath(leagueId)}/pairings`)
+/** null: back to the league setting. Rounds that haven't started are drawn again. */
+export const setPairingPlan = (leagueId: number, swissStartRound: number | null) =>
+  apiPut<PairingPlan>(`${managePath(leagueId)}/pairings/plan`, { swissStartRound })
+/** A manager records that a player didn't turn up for a game nobody has entered; confirmed at once. */
+export const recordNoShow = (leagueId: number, matchId: number, absentPlayerId: number) =>
+  apiPost<PairingPlan>(`${managePath(leagueId)}/matches/${matchId}/no-show`, { absentPlayerId })
+export const getDisputes = (leagueId: number) => apiGet<ManageDispute[]>(`${managePath(leagueId)}/disputes`)
+/** Settles a dispute; returns the disputes still open. Change needs both VP, NoShow the absent player. */
+export const settleDispute = (
+  leagueId: number,
+  matchId: number,
+  settle: { remedy: DisputeRemedy; player1VP?: number; player2VP?: number; absentPlayerId?: number; message?: string },
+) => apiPost<ManageDispute[]>(`${managePath(leagueId)}/disputes/${matchId}`, settle)
+export const publishRules = (leagueId: number, fileName: string, markdown: string, notify: boolean) =>
+  apiPost<RulesVersion>(`${managePath(leagueId)}/rules`, { fileName, markdown, notify })
+/** The league's current rules; undefined (204) when none have been published. Any signed-in user. */
+export const getRules = (leagueId: number) => apiGet<RulesVersion | undefined>(`/leagues/${leagueId}/rules`)

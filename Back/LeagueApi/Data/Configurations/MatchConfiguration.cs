@@ -22,5 +22,6 @@ public class MatchConfiguration : IEntityTypeConfiguration<Match>
         e.HasOne(x => x.Winner).WithMany().HasForeignKey(x => x.WinnerId);
         e.HasOne<Player>().WithMany().HasForeignKey(x => x.SubmittedBy);
         e.HasOne<Player>().WithMany().HasForeignKey(x => x.ConfirmedBy);
+        e.HasOne<Player>().WithMany().HasForeignKey(x => x.DisputedBy);
     }
 }

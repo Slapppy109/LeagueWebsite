@@ -19,6 +19,10 @@ public class League
     public bool UsesPhases { get; set; } = true;
     /// <summary>Days in each round, as set when the league was created (null for older leagues).</summary>
     public int? RoundLengthDays { get; set; }
+    /// <summary>Pairings: round robin until the first phase whose points limit is at least this, then Swiss.</summary>
+    public int SwissFromPoints { get; set; } = 2000;
+    /// <summary>A manager's change to the plan: Swiss from this round of the league (null: from SwissFromPoints).</summary>
+    public int? SwissStartRound { get; set; }
     public int? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

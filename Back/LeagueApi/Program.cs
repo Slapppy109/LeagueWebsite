@@ -116,8 +116,10 @@ builder.Services.AddScoped<MatchWorkflow>();
 builder.Services.AddSingleton<PhotoStorage>();                 // photos on disk: Photos:Path (default App_Data/photos)
 builder.Services.AddScoped<BeforePhotoRequests>();
 builder.Services.AddScoped<LeagueSchedule>();                  // starts and finishes leagues and phases on their dates
+builder.Services.AddScoped<MatchPairing>();                    // pairs rounds by the league's plan (round robin, then Swiss), every minute
+builder.Services.AddScoped<RoundStartNotices>();               // tells players about their game when its round starts
 builder.Services.AddHostedService<NoShowAutoConfirmService>(); // confirms undisputed no-shows after 48 hours
-builder.Services.AddHostedService<BeforePhotoRequestService>(); // league schedule, then before photos when a phase starts
+builder.Services.AddHostedService<BeforePhotoRequestService>(); // league schedule, before photos when a phase starts, round-start notices
 
 // ---------- MVC ----------
 builder.Services.AddControllers()

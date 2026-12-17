@@ -103,6 +103,20 @@ const router = createRouter({
       // Players who open it see "Only league managers can send invites"; the API checks again.
       component: () => import('@/views/InvitesView.vue'),
     },
+    {
+      // League managers and site admins: paint points, pairings, league points and rules (?league= picks the league).
+      // Players who open it see "Only league managers can manage a league"; the API checks again.
+      path: '/manage',
+      name: 'manage',
+      component: () => import('@/views/ManageView.vue'),
+    },
+    {
+      // A league's current rules, as its manager published them on the Manage page.
+      path: '/leagues/:leagueId(\\d+)/rules',
+      name: 'rules',
+      component: () => import('@/views/RulesView.vue'),
+      meta: { section: 'matches' },
+    },
   ],
 })
 

@@ -19,7 +19,8 @@ ASP.NET Core Web API (.NET 10) for the league site, using EF Core with SQLite.
 `LeagueApi.Tests` (xUnit v3) covers the rules that need no database: Elo (`EloCalculator`), league points
 (`MatchScoring`), when a roster can change (`RosterRules`), battle report links (`Links`), invite codes, the league
 schedule (`LeagueSchedule.CurrentPhase`) and the Player page builder (current round, painting, leagues without phases,
-roster wording). Run them from `Back`:
+roster wording), round-robin and Swiss pairings (`RoundRobin`, `Swiss`) and which rounds can still be paired (`MatchPairing`).
+Run them from `Back`:
 ```
 dotnet test
 ```
@@ -118,8 +119,35 @@ Only your own notifications are returned or changed.
   it clears when that before photo is uploaded, or when the player ignores it (`canIgnore`). Either way they aren't
   asked again for that phase, and can still upload from their Painting tab. Match confirmations can't be ignored.
 - **Read** items (e.g. `MatchConfirmed`) stay until marked as read.
+- **New game** (`MatchScheduled`, a Read item, `Services/RoundStartNotices.cs`): each player is told "Phase 3, round 1
+  has started: you play Ana Ruiz" once their game's round starts. Games drawn ahead (a round robin) stay quiet until
+  then, the moment the Matches page starts showing them; a game drawn into a round already under way is announced
+  within a minute. Checked every minute with the league schedule. A round starts at midnight local time on its first
+  day (its deadline minus the round length); only unplayed games of active leagues, before their deadline, are
+  announced, each once per player. Byes aren't announced.
 - League managers get an action item when a result is disputed. It has no buttons and stays until the dispute is
   settled (there's no endpoint for settling disputes yet).
+
+### Manage page
+A league's managers and site admins (`ManageController`, checked on every call; anyone else gets 403). Everything is
+under `/api/leagues/{leagueId}/manage`.
+
+| Endpoint | What |
+|---|---|
+| `GET …/painting?phaseId=` | every player's before/after photo ids (`GET /api/photos/{id}`) and paint points for a phase (default: the active phase, else the last finished one), with the phase's maximum and `uploadsCloseAt` |
+| `PUT …/painting/{playerId}` | `{ phaseId, points }`: score a player's painting, 0 to the phase's `MaxPaintPoints`, or change the score. Needs both photos; closes their uploads for the phase. The player gets a `PaintPointsAwarded` notice |
+| `GET …/adjustments` | every league point adjustment, newest first |
+| `POST …/adjustments` | `{ playerId, points, reason }`: −10 to 10 league points (not 0; negative deducts) with a public reason of up to 140 characters, counted in the active phase. Elo doesn't change. The player gets a `PointsAdjusted` notice |
+| `GET …/pairings` | the league's pairing plan (`PairingPlan`): every round (counted through the league: round 8 of 16), where Swiss starts (`swissStartRound`, and `defaultSwissStartRound` from the league's `SwissFromPoints`; `changed` when a manager moved it), the first round not started yet, the round-robin rounds drawn ahead (`futureRounds`), and, when Swiss is next, the started round it waits for with its games still open (`Entered` / `NotPlayed` / `Disputed`). Pairing itself happens by itself (see Pairings below) |
+| `PUT …/pairings/plan` | `{ swissStartRound }`: Swiss from this league round (`null`: back to the league setting). Only rounds that haven't started, and not once Swiss is under way; never without phases. Games drawn for rounds that haven't started are taken back and the plan is drawn again at once |
+| `POST …/matches/{matchId}/no-show` | `{ absentPlayerId }`: a manager records a no-show for a game nobody has entered, in a round that has started: the other player wins by the league's no-show score, confirmed at once (no Elo, as for every no-show). Both players get a `MatchNoShowRecorded` notice. If that completes the round, the next Swiss round is paired straight away |
+| `GET …/disputes` | every disputed result not yet settled, oldest first (`ManageDispute`): the round, both players, what was entered (VP and winner, or the no-show report), who entered and who disputed it and when, their reason, mission, battle report, and `holdsUpSwiss` when the next Swiss round waits for it. The who/when/why are stored on the match since migration 011 (older disputes fall back to the bell message) |
+| `POST …/disputes/{matchId}` | `{ remedy, player1VP, player2VP, absentPlayerId, message }`: settle it. `Keep` (the entered result stands), `Change` (a new score, 0–100 each; league points and Elo from it), `NoShow` (`absentPlayerId`; the other wins by the no-show score, no Elo) or `Void` (cancelled as not played: no points, no Elo). The result is confirmed by the manager and locked; both players get a `MatchDisputeSettled` notice, with the optional `message` (up to 280 characters); the managers' "Result disputed" actions clear. If the next Swiss round was waiting for it, it's paired straight away. Returns the disputes still open |
+| `POST …/rules` | `{ fileName, markdown, notify }`: publish an imported `.md` file (up to 200 KB) as the next rules version (`RuleVersions`, migration 009). With `notify` (default) everyone else in the league gets a `RulesUpdated` notice |
+
+`GET /api/leagues/{leagueId}/rules` (`RulesController`, any signed-in user): the current rules (version, file name,
+Markdown, when and by whom), or 204 when none have been published. The page renders the Markdown and works out what
+changed from the previous version itself.
 
 ### Admin page
 Site admins only (`[Authorize(Roles = Admin)]`). A site admin also manages every league, even ones they don't play in.
@@ -183,6 +211,30 @@ A site invite with no league is made on the Invites page (`POST /api/invites` wi
 - **Photos:** JPEG, PNG or WebP (checked by the file's first bytes), up to 10 MB, stored in `Photos:Path`
   (default `App_Data/photos`, git-ignored). No uploads once paint points are awarded, or once the phase ends: for a league made with the
   form that's its last round's `PlayBy`, sent as `uploadsCloseAt` on the Painting tab, which hides the buttons then.
+- **Pairings** (`Domain/RoundRobin.cs`, `Domain/Swiss.cs`, `Services/MatchPairing.cs`, run every minute by
+  `BeforePhotoRequestService`; there's no Pull button). The plan: **round robin** until the first phase whose points
+  limit is at least the league's `SwissFromPoints` (2000 by default, set on Create league; migration 010), then
+  **Swiss** to the end. A league without phases is Swiss every round. A manager can move where Swiss starts
+  (`Leagues.SwissStartRound`, `PUT …/pairings/plan`). Rounds are counted through the whole league in phase order; pairing
+  fills the `PhaseRounds` rounds after the last round that has games, skipping finished phases and empty rounds past
+  their deadline. Players are the members whose account isn't deleted, seated in the order they joined.
+  Round robin: every round-robin round is drawn as soon as the league is active, all at once (status Scheduled), so the
+  Manage page can show them as Future pairings. The circle method gives everyone a different opponent each round and,
+  with an odd number, one bye per cycle (byes aren't stored: no game that round means a bye). It starts at the point of
+  the cycle that repeats the fewest games already played. Each drawn-ahead round reaches the bells when it starts.
+  Swiss: one round at a time, and **only once every game of the round before has a confirmed result** (or was closed).
+  It counts **Swiss rounds only**: wins, earlier meetings and byes from round-robin rounds are left out; Elo is the usual
+  `LeagueMembers.CurrentElo`. Ranked by Swiss wins (wins by default included), then Elo, exact ties shuffled; paired top
+  down (1st v 2nd ...), avoiding a rematch whenever any pairing does, else allowing the fewest. The first Swiss round is
+  therefore paired by Elo. With an odd number, the lowest-ranked player among those with the fewest Swiss byes sits out
+  (a game closed as not played isn't a bye; one cancelled because a player left is).
+  Closing a round: from the round before the first Swiss round on (never in a league that is round robin throughout),
+  games still open at the round's deadline close by themselves: an entered result is confirmed as entered
+  (`MatchConfirmed`, "confirmed automatically at the end of the round"); a game nobody entered is cancelled as not
+  played (`Status = Cancelled`, `Notes` "Not played by the end of the round.", no league points, no Elo; both players
+  get a `MatchNotPlayed` notice). Disputed games stay open, and hold up the next Swiss round until a manager settles them
+  on the Disputes tab (`POST …/disputes/{matchId}`). A manager can record a no-show before then (`POST …/matches/{id}/no-show`).
+  Leagues set up with SQL need their later rounds in `PhaseRounds` first.
 - **Before photo first:** when a phase is active, every player without a before photo gets a
   `BeforePhotoRequested` action in the bell (`Services/BeforePhotoRequests.cs`; checked when the API starts and
   every 15 minutes, and within a minute when the league schedule starts a phase; a phase a manager starts by hand is
@@ -217,9 +269,9 @@ A site invite with no league is made on the Invites page (`POST /api/invites` wi
 - `Data/UtcDateTimeConverter.cs`: marks all dates read from SQLite as UTC
 - `Contracts`: request and response shapes shared with the Vue app
 - `Auth`: invite codes, roles, first-run admin invite, rate-limit policy name
-- `Domain`: game rules with no database code (Elo, league points, roster locking, links)
+- `Domain`: game rules with no database code (Elo, league points, roster locking, links, round-robin and Swiss pairings)
 - `PlayerPage`: loads a league's rows (`PlayerPageData`) and builds the Player page responses (`PlayerPageBuilder`)
-- `Services`: current player, match result workflow, photo storage, no-show auto-confirm, league schedule, invites (joining and invite notifications)
+- `Services`: current player, match result workflow, photo storage, no-show auto-confirm, league schedule, invites (joining and invite notifications), match pairing, new-game notices when a round starts
 - `Controllers`: API endpoints (`/api/health`, `/api/leagues`, `/api/auth`, `/api/invites`, `/api/admin`, players, matches, roster, painting, photos, notifications)
 
 ## Type notes

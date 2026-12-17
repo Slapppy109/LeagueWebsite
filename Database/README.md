@@ -32,6 +32,9 @@ sqlite3 league.db ".read Migrations/005_force_disposition.sql"
 sqlite3 league.db ".read Migrations/006_match_rounds.sql"
 sqlite3 league.db ".read Migrations/007_admin_accounts.sql"
 sqlite3 league.db ".read Migrations/008_league_schedule.sql"
+sqlite3 league.db ".read Migrations/009_rule_versions.sql"
+sqlite3 league.db ".read Migrations/010_pairing_plan.sql"
+sqlite3 league.db ".read Migrations/011_match_disputes.sql"
 ```
 A database created from the current scripts already has every change and needs none of them.
 
@@ -45,6 +48,9 @@ A database created from the current scripts already has every change and needs n
 | `006_match_rounds.sql` | Rounds for the Matches page: `Matches.RoundNumber` (existing games are numbered in the order they were played, nobody twice in a round) and the `PhaseRounds` table with each round's start date and "play by" deadline. Run it only once |
 | `007_admin_accounts.sql` | For the Admin page: `Players.LastSignInAt` (shown in the accounts list) and `Players.DeletedAt` (a deleted account's row stays as "Deleted player" so past games, standings and Elo don't change). Run it only once |
 | `008_league_schedule.sql` | For the Create league form: `Leagues.UsesPhases` (0 = a league of rounds only; it still has one phase, which pages hide) and `Leagues.RoundLengthDays`. Run it only once |
+| `009_rule_versions.sql` | For the Manage page: `RuleVersions`, a league's rules as Markdown, one row per imported version. Safe to re-run |
+| `010_pairing_plan.sql` | Pairing plan: `Leagues.SwissFromPoints` (round robin until the first phase at this points limit, then Swiss; default 2000) and `Leagues.SwissStartRound` (a manager's change: Swiss from this league round). Run it only once |
+| `011_match_disputes.sql` | For the Disputes tab: `Matches.DisputedBy`, `DisputedAt` and `DisputeReason` (who disputed a result, when and why). Run it only once |
 
 ## Layout
 - `00_run_all.sql`: creates everything in dependency order

@@ -123,10 +123,184 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
     }
 
     /// <summary>
-    /// Confirms a submitted result. callerId null = confirmed automatically: a no-show after 48 hours, or a result
-    /// that was waiting on a player whose account was deleted (AdminController.DeletePlayer).
+    /// A league manager records that <paramref name="absentId"/> didn't turn up for a game nobody has entered yet. Scored
+    /// like a player's no-show report (the other player wins by the league's no-show score), but confirmed at once by
+    /// the manager, so nothing waits 48 hours. Elo is skipped, as for every no-show. Callers check the manager.
     /// </summary>
-    public async Task<StepResult> ConfirmAsync(int matchId, int? callerId, CancellationToken ct)
+    public async Task<StepResult> RecordNoShowAsync(int matchId, int absentId, int managerId, CancellationToken ct)
+    {
+        var match = await db.Matches.SingleOrDefaultAsync(m => m.Id == matchId, ct);
+        if (match is null) return StepResult.NotFound("Match not found.");
+        if (absentId != match.Player1Id && absentId != match.Player2Id) return StepResult.Invalid("Choose one of the two players in this game.");
+        if (match.Status == MatchStatus.Cancelled) return StepResult.Conflict("This game was cancelled.");
+        if (match.ConfirmedAt is not null || match.SubmittedAt is not null)
+            return StepResult.Conflict("A result has already been entered for this game.");
+
+        var phase = await db.LeaguePhases.SingleAsync(p => p.Id == match.PhaseId, ct);
+        var league = await db.Leagues.SingleAsync(l => l.Id == match.LeagueId, ct);
+        var dates = await db.PhaseRounds.AsNoTracking().SingleOrDefaultAsync(r => r.PhaseId == match.PhaseId && r.RoundNumber == match.RoundNumber, ct);
+        var now = DateTime.UtcNow;
+        if (now < RoundStartNotices.StartOf(dates?.StartsOn, dates?.PlayBy, league.RoundLengthDays, match.CreatedAt))
+            return StepResult.Conflict("This game's round hasn't started yet.");
+
+        var presentIsPlayer1 = match.Player2Id == absentId;
+        var presentId = presentIsPlayer1 ? match.Player1Id : match.Player2Id;
+        match.Player1VP = presentIsPlayer1 ? league.NoShowWinnerScore : 0;
+        match.Player2VP = presentIsPlayer1 ? 0 : league.NoShowWinnerScore;
+        match.Player1LP = presentIsPlayer1 ? phase.WinPoints : 0;
+        match.Player2LP = presentIsPlayer1 ? 0 : phase.WinPoints;
+        match.WinnerId = presentId;
+        match.ResultType = MatchResultType.NoShow;
+        match.NoShowPlayerId = absentId;
+        match.Status = MatchStatus.Played;
+        match.PlayedAt = now;
+        match.SubmittedBy = managerId;
+        match.SubmittedAt = now;
+        match.ConfirmedBy = managerId;
+        match.ConfirmedAt = now;
+        match.AutoConfirmed = false;
+        match.BattleReportUrl = null;
+        await ResolvePendingNotificationsAsync(match.Id, now, ct);
+
+        var manager = await PlayerNameAsync(managerId, ct);
+        var absent = await PlayerNameAsync(absentId, ct);
+        var present = await PlayerNameAsync(presentId, ct);
+        foreach (var (player, message) in new[]
+        {
+            (absentId, $"{manager} recorded that you didn't show up for your game against {present}: {present} wins {league.NoShowWinnerScore}–0."),
+            (presentId, $"{manager} recorded that {absent} didn't show up for your game: you win {league.NoShowWinnerScore}–0."),
+        })
+        {
+            db.Notifications.Add(new Notification
+            {
+                RecipientPlayerId = player, LeagueId = match.LeagueId, PhaseId = match.PhaseId, MatchId = match.Id,
+                Type = NoShowRecordedType, Message = message, CreatedAt = now
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
+        return StepResult.Success;
+    }
+
+    public const string NoShowRecordedType = "MatchNoShowRecorded";
+    public const string DisputeSettledType = "MatchDisputeSettled";
+    public const int MaxDisputeReason = 500;
+    public const int MaxSettleMessage = 280;
+
+    /// <summary>How a manager settles a disputed result.</summary>
+    public enum Remedy
+    {
+        /// <summary>The result stands as entered (score or no-show report).</summary>
+        Keep,
+        /// <summary>A new score; league points and Elo are worked out from it.</summary>
+        Change,
+        /// <summary>One player didn't turn up: the other wins by the league's no-show score, no Elo.</summary>
+        NoShow,
+        /// <summary>Cancelled as not played: no league points, no Elo; still the players' game for the round.</summary>
+        Void,
+    }
+
+    /// <summary>
+    /// A league manager settles a disputed result (callers check the manager). Keep, Change and NoShow lock the result
+    /// as confirmed by the manager (Elo applies to played games); Void cancels the game. Both players are told, with the
+    /// manager's message if there is one. The dispute's who, when and why stay on the match.
+    /// </summary>
+    public async Task<StepResult> SettleDisputeAsync(int matchId, int managerId, Remedy remedy, int? player1Vp, int? player2Vp,
+        int? absentId, string? message, CancellationToken ct)
+    {
+        message = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
+        if (message is { Length: > MaxSettleMessage }) return StepResult.Invalid($"Keep the message to {MaxSettleMessage} characters.");
+        var match = await db.Matches.SingleOrDefaultAsync(m => m.Id == matchId, ct);
+        if (match is null) return StepResult.NotFound("Match not found.");
+        if (match.Status != MatchStatus.Disputed || match.ConfirmedAt is not null) return StepResult.Conflict("This game isn't disputed.");
+        if (remedy == Remedy.Change && (player1Vp is not (>= 0 and <= 100) || player2Vp is not (>= 0 and <= 100)))
+            return StepResult.Invalid("Victory points must be whole numbers from 0 to 100.");
+        if (remedy == Remedy.NoShow && absentId != match.Player1Id && absentId != match.Player2Id)
+            return StepResult.Invalid("Choose one of the two players in this game.");
+
+        var phase = await db.LeaguePhases.SingleAsync(p => p.Id == match.PhaseId, ct);
+        var league = await db.Leagues.SingleAsync(l => l.Id == match.LeagueId, ct);
+        var p1 = await PlayerNameAsync(match.Player1Id, ct);
+        var p2 = await PlayerNameAsync(match.Player2Id, ct);
+        var now = DateTime.UtcNow;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        string outcome;
+        if (remedy == Remedy.Void)
+        {
+            match.Status = MatchStatus.Cancelled;
+            match.Notes = "Voided by a league manager after a dispute.";
+            match.Player1VP = null;
+            match.Player2VP = null;
+            match.Player1LP = null;
+            match.Player2LP = null;
+            match.WinnerId = null;
+            match.ResultType = MatchResultType.Played;
+            match.NoShowPlayerId = null;
+            outcome = "the game was voided: no league points and no Elo for either player";
+        }
+        else
+        {
+            if (remedy == Remedy.Change)
+            {
+                if (match.ResultType == MatchResultType.NoShow) await SnapshotArmiesAsync(match, ct);   // a no-show has no armies yet
+                var result = MatchScoring.OutcomeFor(player1Vp!.Value, player2Vp!.Value);
+                match.Player1VP = player1Vp;
+                match.Player2VP = player2Vp;
+                match.WinnerId = result == Outcome.Win ? match.Player1Id : result == Outcome.Loss ? match.Player2Id : null;
+                match.Player1LP = MatchScoring.LeaguePoints(phase, result);
+                match.Player2LP = MatchScoring.LeaguePoints(phase, result == Outcome.Win ? Outcome.Loss : result == Outcome.Loss ? Outcome.Win : Outcome.Draw);
+                match.ResultType = MatchResultType.Played;
+                match.NoShowPlayerId = null;
+                outcome = $"the result is now {p1} {player1Vp} – {player2Vp} {p2}";
+            }
+            else if (remedy == Remedy.NoShow)
+            {
+                var presentIsPlayer1 = match.Player2Id == absentId;
+                match.Player1VP = presentIsPlayer1 ? league.NoShowWinnerScore : 0;
+                match.Player2VP = presentIsPlayer1 ? 0 : league.NoShowWinnerScore;
+                match.Player1LP = presentIsPlayer1 ? phase.WinPoints : 0;
+                match.Player2LP = presentIsPlayer1 ? 0 : phase.WinPoints;
+                match.WinnerId = presentIsPlayer1 ? match.Player1Id : match.Player2Id;
+                match.ResultType = MatchResultType.NoShow;
+                match.NoShowPlayerId = absentId;
+                outcome = $"{(presentIsPlayer1 ? p2 : p1)} didn't show up, so {(presentIsPlayer1 ? p1 : p2)} wins {league.NoShowWinnerScore}–0";
+            }
+            else
+            {
+                outcome = match.ResultType == MatchResultType.NoShow
+                    ? $"the no-show report stands: {(match.NoShowPlayerId == match.Player1Id ? p2 : p1)} wins {league.NoShowWinnerScore}–0"
+                    : $"the result stands as entered: {p1} {match.Player1VP} – {match.Player2VP} {p2}";
+            }
+            match.Status = MatchStatus.Played;
+            await LockResultAsync(match, managerId, now, ct);
+        }
+
+        await ResolvePendingNotificationsAsync(match.Id, now, ct);
+        var manager = await PlayerNameAsync(managerId, ct);
+        foreach (var player in new[] { match.Player1Id, match.Player2Id })
+        {
+            db.Notifications.Add(new Notification
+            {
+                RecipientPlayerId = player, LeagueId = match.LeagueId, PhaseId = match.PhaseId, MatchId = match.Id,
+                Type = DisputeSettledType, CreatedAt = now,
+                Message = $"{manager} settled the dispute about your game: {outcome}." + (message is null ? "" : $" {manager}: \"{message}\"")
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return StepResult.Success;
+    }
+
+    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
+
+    /// <summary>
+    /// Confirms a submitted result. callerId null = confirmed automatically: a no-show after 48 hours, a result
+    /// that was waiting on a player whose account was deleted (AdminController.DeletePlayer), or one still open when
+    /// its round ended (MatchPairing); <paramref name="autoMessage"/> then tells the submitter why.
+    /// </summary>
+    public async Task<StepResult> ConfirmAsync(int matchId, int? callerId, CancellationToken ct, string? autoMessage = null)
     {
         var match = await db.Matches.SingleOrDefaultAsync(m => m.Id == matchId, ct);
         if (match is null) return StepResult.NotFound("Match not found.");
@@ -141,34 +315,7 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
 
         var now = DateTime.UtcNow;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-
-        match.ConfirmedAt = now;
-        match.ConfirmedBy = callerId;
-        match.AutoConfirmed = callerId is null;
-
-        if (match.ResultType == MatchResultType.Played)
-        {
-            var phase = await db.LeaguePhases.SingleAsync(p => p.Id == match.PhaseId, ct);
-            var members = await db.LeagueMembers
-                .Where(m => m.LeagueId == match.LeagueId && (m.PlayerId == match.Player1Id || m.PlayerId == match.Player2Id))
-                .ToListAsync(ct);
-            var p1 = members.Single(m => m.PlayerId == match.Player1Id);
-            var p2 = members.Single(m => m.PlayerId == match.Player2Id);
-            var elo = EloCalculator.Calculate(p1.CurrentElo, p2.CurrentElo, match.Player1VP ?? 0, match.Player2VP ?? 0, phase.EloKFactor);
-
-            db.RatingHistory.Add(new RatingHistoryEntry
-            {
-                LeagueId = match.LeagueId, PhaseId = match.PhaseId, PlayerId = p1.PlayerId, MatchId = match.Id,
-                RatingBefore = p1.CurrentElo, RatingAfter = elo.NewRatingA, Delta = elo.DeltaA, KFactorUsed = phase.EloKFactor, CreatedAt = now
-            });
-            db.RatingHistory.Add(new RatingHistoryEntry
-            {
-                LeagueId = match.LeagueId, PhaseId = match.PhaseId, PlayerId = p2.PlayerId, MatchId = match.Id,
-                RatingBefore = p2.CurrentElo, RatingAfter = elo.NewRatingB, Delta = elo.DeltaB, KFactorUsed = phase.EloKFactor, CreatedAt = now
-            });
-            p1.CurrentElo = elo.NewRatingA;
-            p2.CurrentElo = elo.NewRatingB;
-        }
+        await LockResultAsync(match, callerId, now, ct);
 
         await ResolvePendingNotificationsAsync(match.Id, now, ct);
         if (match.SubmittedBy is int submitter)
@@ -183,6 +330,7 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
                 Type = "MatchConfirmed",
                 Message = confirmer is not null
                     ? $"{confirmer} confirmed your result."
+                    : autoMessage is not null ? autoMessage
                     : match.ResultType == MatchResultType.NoShow && match.SubmittedAt <= now - NoShowAutoConfirmAfter
                         ? "Your no-show report was confirmed automatically after 48 hours."
                         : "Your result was confirmed automatically: your opponent's account was deleted.",
@@ -207,6 +355,9 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
 
         var now = DateTime.UtcNow;
         match.Status = MatchStatus.Disputed;
+        match.DisputedBy = callerId;
+        match.DisputedAt = now;
+        match.DisputeReason = string.IsNullOrWhiteSpace(reason) ? null : Truncate(reason.Trim(), MaxDisputeReason);
         await ResolvePendingNotificationsAsync(match.Id, now, ct);
 
         var callerName = await PlayerNameAsync(callerId, ct);
@@ -253,6 +404,39 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
             else logger.LogWarning("Auto-confirm of no-show match {MatchId} skipped: {Error}", m.Id, result.Error);
         }
         return confirmed;
+    }
+
+    /// <summary>
+    /// Locks a result: confirmed by <paramref name="confirmedBy"/> (null: automatically) and, for a played game, Elo
+    /// applied to both players. No-shows don't change Elo. Saved by the caller.
+    /// </summary>
+    private async Task LockResultAsync(Match match, int? confirmedBy, DateTime now, CancellationToken ct)
+    {
+        match.ConfirmedAt = now;
+        match.ConfirmedBy = confirmedBy;
+        match.AutoConfirmed = confirmedBy is null;
+        if (match.ResultType != MatchResultType.Played) return;
+
+        var phase = await db.LeaguePhases.SingleAsync(p => p.Id == match.PhaseId, ct);
+        var members = await db.LeagueMembers
+            .Where(m => m.LeagueId == match.LeagueId && (m.PlayerId == match.Player1Id || m.PlayerId == match.Player2Id))
+            .ToListAsync(ct);
+        var p1 = members.Single(m => m.PlayerId == match.Player1Id);
+        var p2 = members.Single(m => m.PlayerId == match.Player2Id);
+        var elo = EloCalculator.Calculate(p1.CurrentElo, p2.CurrentElo, match.Player1VP ?? 0, match.Player2VP ?? 0, phase.EloKFactor);
+
+        db.RatingHistory.Add(new RatingHistoryEntry
+        {
+            LeagueId = match.LeagueId, PhaseId = match.PhaseId, PlayerId = p1.PlayerId, MatchId = match.Id,
+            RatingBefore = p1.CurrentElo, RatingAfter = elo.NewRatingA, Delta = elo.DeltaA, KFactorUsed = phase.EloKFactor, CreatedAt = now
+        });
+        db.RatingHistory.Add(new RatingHistoryEntry
+        {
+            LeagueId = match.LeagueId, PhaseId = match.PhaseId, PlayerId = p2.PlayerId, MatchId = match.Id,
+            RatingBefore = p2.CurrentElo, RatingAfter = elo.NewRatingB, Delta = elo.DeltaB, KFactorUsed = phase.EloKFactor, CreatedAt = now
+        });
+        p1.CurrentElo = elo.NewRatingA;
+        p2.CurrentElo = elo.NewRatingB;
     }
 
     private static StepResult CheckCanSubmit(Match? match, int callerId)

@@ -7,7 +7,8 @@ import { dateRange, dayOnly } from '@/utils/format'
 // League switcher for the Players and Matches pages. Active leagues first (most recent start at the top), then
 // finished leagues in grey with a flag and a "Finished" badge. Each choice links to the same page for that league.
 // Site admins also see the leagues they manage without playing in them (an admin manages every league).
-// The Invites page uses it too: limited to the leagues you can invite to, plus "No league" for admins.
+// The Invites page uses it too: limited to the leagues you can invite to, plus "No league" for admins. So does the
+// Manage page, limited to the leagues you manage.
 export interface ExtraChoice {
   id: number
   name: string
@@ -20,8 +21,8 @@ const props = withDefaults(
     /** Shown on the button. Leave out to use the chosen league's own name and line from the list. */
     currentName?: string
     currentSub?: string
-    /** The page each choice opens: Players or Matches for that league, or Invites with ?league=. */
-    routeName?: 'players' | 'matches' | 'invites'
+    /** The page each choice opens: Players or Matches for that league, or Invites / Manage with ?league=. */
+    routeName?: 'players' | 'matches' | 'rules' | 'invites' | 'manage'
     /** Only these leagues are offered (e.g. the ones you can invite to). Leave out for all of yours. */
     allowed?: number[]
     /** One more choice under the leagues, e.g. "No league (site access only)" on Invites. */
@@ -70,8 +71,8 @@ const finished = computed(() =>
 )
 
 const to = (id: number) =>
-  props.routeName === 'invites'
-    ? { name: 'invites', query: { league: String(id) } }
+  props.routeName === 'invites' || props.routeName === 'manage'
+    ? { name: props.routeName, query: { league: String(id) } }
     : { name: props.routeName, params: { leagueId: id } }
 
 // The button: the chosen league's name and line, unless the page passes its own.

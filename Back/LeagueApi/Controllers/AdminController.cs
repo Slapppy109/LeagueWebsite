@@ -96,6 +96,7 @@ public class AdminController(
             StartingElo = Math.Round(request.StartingElo, 2),
             UsesPhases = request.UsesPhases,
             RoundLengthDays = request.RoundLengthDays,
+            SwissFromPoints = request.SwissFromPoints,
             CreatedBy = me,
             CreatedAt = DateTime.UtcNow
         };
@@ -196,6 +197,7 @@ public class AdminController(
                 $"DELETE FROM PhaseRounds WHERE PhaseId IN {phases}",
                 "DELETE FROM LeaguePhases WHERE LeagueId = {0}",
                 "DELETE FROM LeagueRules WHERE LeagueId = {0}",
+                "DELETE FROM RuleVersions WHERE LeagueId = {0}",
                 "UPDATE Invites SET ReplacedByInviteId = NULL WHERE ReplacedByInviteId IN (SELECT Id FROM Invites WHERE LeagueId = {0})",
                 "DELETE FROM Invites WHERE LeagueId = {0}",
                 "DELETE FROM LeagueMembers WHERE LeagueId = {0}",

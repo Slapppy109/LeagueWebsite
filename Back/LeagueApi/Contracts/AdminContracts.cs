@@ -47,6 +47,10 @@ public class CreateLeagueRequest
     [Range(1, 60, ErrorMessage = "A round lasts 1 to 60 days.")]
     public int RoundLengthDays { get; set; } = 7;
 
+    /// <summary>Pairings: round robin until the first phase at this points limit, then Swiss (ignored without phases).</summary>
+    [Range(500, 3000, ErrorMessage = "Swiss from is 500 to 3000 points.")]
+    public int SwissFromPoints { get; set; } = 2000;
+
     /// <summary>IANA time zone of the admin's browser; the round deadlines are 11:59 PM there.</summary>
     [Required(ErrorMessage = "The time zone is missing."), StringLength(64)]
     public string TimeZone { get; set; } = "";

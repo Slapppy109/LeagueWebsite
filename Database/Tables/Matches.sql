@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS Matches (
     AutoConfirmed   INTEGER NOT NULL DEFAULT 0,   -- boolean (0/1)
     BattleReportUrl TEXT    NULL,
     Notes           TEXT    NULL,
+    DisputedBy      INTEGER NULL,     -- the player who disputed the result (Status 'Disputed' while open)
+    DisputedAt      TEXT    NULL,
+    DisputeReason   TEXT    NULL,     -- their reason, up to 500 characters
     CreatedAt       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
     -- the phase must belong to the same league
     CONSTRAINT FK_Matches_Phase_League FOREIGN KEY (PhaseId, LeagueId) REFERENCES LeaguePhases (Id, LeagueId),
@@ -39,6 +42,7 @@ CREATE TABLE IF NOT EXISTS Matches (
     CONSTRAINT FK_Matches_Winner FOREIGN KEY (WinnerId) REFERENCES Players (Id),
     CONSTRAINT FK_Matches_SubmittedBy FOREIGN KEY (SubmittedBy) REFERENCES Players (Id),
     CONSTRAINT FK_Matches_ConfirmedBy FOREIGN KEY (ConfirmedBy) REFERENCES Players (Id),
+    CONSTRAINT FK_Matches_DisputedBy FOREIGN KEY (DisputedBy) REFERENCES Players (Id),
     CONSTRAINT CK_Matches_Status CHECK (Status IN ('Scheduled', 'Played', 'Cancelled', 'Disputed')),
     CONSTRAINT CK_Matches_ResultType CHECK (ResultType IN ('Played', 'NoShow')),
     CONSTRAINT CK_Matches_RoundNumber CHECK (RoundNumber >= 1),

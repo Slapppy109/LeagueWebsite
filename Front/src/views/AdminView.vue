@@ -167,6 +167,7 @@ const blankForm = () => ({
   usesPhases: true,
   roundLengthDays: 7,
   roundCount: 8,
+  swissFromPoints: 2000,
   phases: growthPhases(),
   scoring: phaseOf(NO_PHASE_POINTS, 10),
 })
@@ -210,6 +211,20 @@ const phaseHeadline = (p: PhaseForm) =>
   `${p.pointsLimit} points · ${plural(p.rounds || 0, 'round', 'rounds')}`
 const phaseScoring = (p: PhaseForm) =>
   `Win ${p.winPoints} · Draw ${p.drawPoints} · Loss ${p.lossPoints} · Paint ${p.maxPaintPoints} · Elo K ${p.eloKFactor}`
+
+// Pairings: round robin until the first phase at the Swiss-from limit, then Swiss to the end (MatchPairing).
+const pairPlanText = computed(() => {
+  const limit = form.value.swissFromPoints
+  let before = 0
+  const at = form.value.phases.findIndex((p) => {
+    if (Number(p.pointsLimit) >= limit) return true
+    before += Number(p.rounds) || 0
+    return false
+  })
+  if (at < 0) return `No phase reaches ${limit} points, so every round is round robin.`
+  if (at === 0) return 'Every round is Swiss.'
+  return `Round robin in ${at === 1 ? 'phase 1' : `phases 1–${at}`} (rounds 1–${before}), then Swiss from phase ${at + 1} (round ${before + 1}). Managers can change it later on the Manage page.`
+})
 
 // Projected end: the last round's last day at 11:59 PM, in this browser's time zone. Counted in calendar days, so a
 // clock change during the league doesn't move it.
@@ -257,7 +272,7 @@ const phaseErrors = computed(() =>
     }),
 )
 const otherErrors = computed(() =>
-  ['roundLengthDays', 'timeZone', 'gameSystem', 'startingElo', 'managerPlayerId', ''].flatMap(
+  ['roundLengthDays', 'swissFromPoints', 'timeZone', 'gameSystem', 'startingElo', 'managerPlayerId', ''].flatMap(
     (k) => formErrors.value[k] ?? [],
   ),
 )
@@ -302,6 +317,7 @@ async function submitCreate() {
       managerPlayerId: f.managerId ? Number(f.managerId) : null,
       usesPhases: f.usesPhases,
       roundLengthDays: num(f.roundLengthDays, 0),
+      swissFromPoints: f.swissFromPoints,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       phases: phases.map((p) => ({
         pointsLimit: num(p.pointsLimit, 0),
@@ -1020,6 +1036,25 @@ async function copyLink() {
                 />
               </div>
             </div>
+          </fieldset>
+
+          <fieldset class="create-section">
+            <legend>Pairings</legend>
+            <div v-if="form.usesPhases" class="pairing-row">
+              <div class="form-field">
+                <label for="league-swiss-from">Swiss from</label>
+                <select
+                  id="league-swiss-from"
+                  v-model.number="form.swissFromPoints"
+                  class="points"
+                  aria-describedby="league-pair-plan"
+                >
+                  <option v-for="v in POINT_LIMITS" :key="v" :value="v">{{ v }} points</option>
+                </select>
+              </div>
+              <p id="league-pair-plan" class="hint pair-plan">{{ pairPlanText }}</p>
+            </div>
+            <p v-else class="hint">Pairings: Swiss every round.</p>
           </fieldset>
           <p v-for="m in phaseErrors" :key="m" class="form-error">{{ m }}</p>
 
@@ -1813,6 +1848,18 @@ p {
 .create-form select.points {
   width: 9rem;
   font-weight: 600;
+}
+
+.pairing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 1.25rem;
+}
+
+.pair-plan {
+  flex: 1 1 14rem;
+  margin: 0 0 0.6rem;
 }
 
 .score-grid {

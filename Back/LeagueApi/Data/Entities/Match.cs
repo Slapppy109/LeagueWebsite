@@ -35,6 +35,10 @@ public class Match
     public bool AutoConfirmed { get; set; }
     public string? BattleReportUrl { get; set; }
     public string? Notes { get; set; }
+    /// <summary>The player who disputed the result, when and why (kept once a manager settles it).</summary>
+    public int? DisputedBy { get; set; }
+    public DateTime? DisputedAt { get; set; }
+    public string? DisputeReason { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public League League { get; set; } = null!;

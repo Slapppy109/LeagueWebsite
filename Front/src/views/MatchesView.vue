@@ -190,7 +190,10 @@ const playerLink = (p: api.PlayerRef) => ({
     <div class="top">
       <div class="title">
         <h1>Matches</h1>
-        <p v-if="league && !loading" class="muted">{{ subtitle }}</p>
+        <p v-if="league && !loading" class="muted">
+          {{ subtitle }} ·
+          <RouterLink :to="{ name: 'rules', params: { leagueId: league.id } }">League rules</RouterLink>
+        </p>
       </div>
       <LeagueSelector
         v-if="league"
