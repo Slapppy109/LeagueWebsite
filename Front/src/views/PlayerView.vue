@@ -8,6 +8,7 @@ import OverviewTab from '@/components/player/OverviewTab.vue'
 import MatchesTab from '@/components/player/MatchesTab.vue'
 import RosterTab from '@/components/player/RosterTab.vue'
 import PaintingTab from '@/components/player/PaintingTab.vue'
+import PageSkeleton from '@/components/PageSkeleton.vue'
 
 // Player page: card on top, then tabs. Everyone in the league can view it; only the owner sees the
 // edit / submit / upload buttons (the API says so with isMe / canEdit / canSubmit / canUpload, and checks again).
@@ -20,9 +21,14 @@ type Tab = (typeof TABS)[number]
 
 const leagueId = computed(() => Number(route.params.leagueId))
 const playerId = computed(() => Number(route.params.playerId))
+const league = ref<api.LeagueDetail | null>(null)
+// A league without phases has no painting, so no Painting tab.
+const tabs = computed<readonly Tab[]>(() =>
+  league.value?.usesPhases === false ? TABS.filter((t) => t !== 'Painting') : TABS,
+)
 const tab = computed<Tab>(() => {
   const wanted = String(route.query.tab ?? '').toLowerCase()
-  return TABS.find((t) => t.toLowerCase() === wanted) ?? 'Overview'
+  return tabs.value.find((t) => t.toLowerCase() === wanted) ?? 'Overview'
 })
 
 function selectTab(name: Tab) {
@@ -36,12 +42,11 @@ function onTabKey(event: KeyboardEvent, index: number) {
   const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
   if (!step) return
   event.preventDefault()
-  const next = (index + step + TABS.length) % TABS.length
-  selectTab(TABS[next]!)
+  const next = (index + step + tabs.value.length) % tabs.value.length
+  selectTab(tabs.value[next]!)
   tabButtons.value[next]?.focus()
 }
 
-const league = ref<api.LeagueDetail | null>(null)
 const summary = ref<api.PlayerSummary | null>(null)
 const history = ref<api.EloHistory | null>(null)
 const matches = ref<api.PlayerMatches | null>(null)
@@ -112,7 +117,7 @@ const ready = computed(
 
 <template>
   <div class="player-page">
-    <p v-if="loading && !ready" class="muted">Loading…</p>
+    <PageSkeleton v-if="loading && !ready" layout="player" />
     <div v-else-if="error && !ready" class="error-banner" role="alert">{{ error }}</div>
 
     <template v-if="ready && league && summary && history && matches && rosters && painting">
@@ -138,7 +143,7 @@ const ready = computed(
 
       <div class="tabs" role="tablist" aria-label="Player sections">
         <button
-          v-for="(name, i) in TABS"
+          v-for="(name, i) in tabs"
           :id="`tab-${name}`"
           :key="name"
           ref="tabButtons"
@@ -279,7 +284,7 @@ const ready = computed(
     padding: 0.25rem;
     border: none;
     border-radius: 12px;
-    background: var(--mud-100);
+    background: var(--surface-sunken);
   }
 
   .tabs button {
@@ -294,11 +299,7 @@ const ready = computed(
 
   .tabs button.active {
     background: var(--surface);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
-  }
-
-  :root[data-theme='dark'] .tabs {
-    background: var(--night-700);
+    box-shadow: var(--shadow-raised);
   }
 }
 </style>

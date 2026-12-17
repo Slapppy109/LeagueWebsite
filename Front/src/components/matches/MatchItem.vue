@@ -153,11 +153,7 @@ const meta = computed(() => {
 }
 
 .match.mine {
-  background: var(--martian-50);
-}
-
-:root[data-theme='dark'] .match.mine {
-  background: var(--night-700);
+  background: var(--highlight-bg);
 }
 
 .match-top {
@@ -181,11 +177,7 @@ const meta = computed(() => {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--rust-700);
-}
-
-:root[data-theme='dark'] .kicker {
-  color: var(--martian-400);
+  color: var(--text-accent);
 }
 
 .report {
@@ -194,8 +186,8 @@ const meta = computed(() => {
 }
 
 .status-todo {
-  background: var(--martian-100);
-  color: var(--martian-800);
+  background: var(--tone-attention-bg);
+  color: var(--tone-attention-text);
 }
 
 .status-wait {
@@ -204,18 +196,8 @@ const meta = computed(() => {
 }
 
 .status-done {
-  background: var(--sea-100);
-  color: var(--sea-800);
-}
-
-:root[data-theme='dark'] .status-todo {
-  background: var(--martian-900);
-  color: var(--martian-200);
-}
-
-:root[data-theme='dark'] .status-done {
-  background: var(--sea-800);
-  color: var(--sea-100);
+  background: var(--tone-good-bg);
+  color: var(--tone-good-text);
 }
 
 .sides {

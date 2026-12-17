@@ -48,6 +48,7 @@ function resultLetter(m: MatchRow): string {
         :start-date="league.startDate"
         :active-phase-id="league.currentPhaseId"
         :matches-by-id="matchesById"
+        :show-phases="league.usesPhases"
       />
       <p v-else class="muted">No confirmed games yet. The chart starts after the first one.</p>
     </section>
@@ -154,25 +155,38 @@ function resultLetter(m: MatchRow): string {
               </template>
               <template v-else>No roster yet</template>
             </dd>
-            <dt>
-              Painting<span class="wide-note"> ({{ phaseName }})</span>
-            </dt>
-            <dd>
-              {{ glance.paintStatus }}
-              <button
-                v-if="summary.isMe && glance.paintStatus === 'Before photo needed'"
-                type="button"
-                class="link-button upload-now"
-                @click="emit('showPainting')"
-              >
-                Upload now
-              </button>
-            </dd>
-            <dt>Paint points</dt>
-            <dd>
-              {{ glance.paintPointsEarned }} of {{ glance.paintPointsMax
-              }}<span class="wide-note"> so far</span>
-            </dd>
+            <!-- A league without phases has no painting: it's followed round by round. -->
+            <template v-if="!league.usesPhases">
+              <dt>Round</dt>
+              <dd v-if="league.currentRound">
+                {{ league.currentRound.roundNumber }} of {{ league.currentRound.roundCount
+                }}<template v-if="league.currentRound.playBy">
+                  · play by {{ shortDate(league.currentRound.playBy) }}</template
+                >
+              </dd>
+              <dd v-else>Not started</dd>
+            </template>
+            <template v-else>
+              <dt>
+                Painting<span class="wide-note"> ({{ phaseName }})</span>
+              </dt>
+              <dd>
+                {{ glance.paintStatus }}
+                <button
+                  v-if="summary.isMe && glance.paintStatus === 'Before photo needed'"
+                  type="button"
+                  class="link-button upload-now"
+                  @click="emit('showPainting')"
+                >
+                  Upload now
+                </button>
+              </dd>
+              <dt>Paint points</dt>
+              <dd>
+                {{ glance.paintPointsEarned }} of {{ glance.paintPointsMax
+                }}<span class="wide-note"> so far</span>
+              </dd>
+            </template>
           </dl>
         </section>
 
@@ -183,9 +197,8 @@ function resultLetter(m: MatchRow): string {
             <div>
               <div class="adj-reason">{{ a.reason }}</div>
               <div class="muted small">
-                {{ a.phaseName }} · {{ shortDate(a.createdAt) }} · by {{ a.issuedByName }} ({{
-                  a.issuedByRole
-                }})
+                <template v-if="league.usesPhases">{{ a.phaseName }} · </template
+                >{{ shortDate(a.createdAt) }} · by {{ a.issuedByName }} ({{ a.issuedByRole }})
               </div>
             </div>
             <div class="adj-points" :class="a.points < 0 ? 'down' : 'up'">

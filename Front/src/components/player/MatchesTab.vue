@@ -172,7 +172,7 @@ onMounted(async () => {
       <p class="muted meta">
         <template v-if="next.opponentFaction"
           >{{ armyLine(next.opponentFaction, next.opponentDisposition) }} · </template
-        >{{ next.phaseName }} · {{ next.pointsLimit }} pts
+        >{{ league.usesPhases ? `${next.phaseName} · ` : '' }}{{ next.pointsLimit }} pts
       </p>
 
       <div v-if="next.canSubmit" class="result-form">
@@ -331,7 +331,7 @@ onMounted(async () => {
 
     <section v-for="phase in matches.phases" :key="phase.phaseId" class="card">
       <div class="card-head">
-        <h2>{{ phase.name }} · {{ phase.pointsLimit }} pts</h2>
+        <h2>{{ league.usesPhases ? `${phase.name} · ${phase.pointsLimit} pts` : 'Games' }}</h2>
         <span class="card-note">{{ phaseSummary(phase) }}</span>
       </div>
       <div class="table-scroll">

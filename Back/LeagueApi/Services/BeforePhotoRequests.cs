@@ -9,6 +9,7 @@ namespace LeagueApi.Services;
 /// At the start of a phase every player is asked to upload a before photo first.
 /// The request is an action notification (type BeforePhotoRequested) that stays in the bell until the before photo
 /// is uploaded. The database allows only one open request per player per phase (UX_Notifications_OpenBeforePhoto).
+/// Leagues without phases have no painting, so nobody in them is asked.
 /// </summary>
 public class BeforePhotoRequests(LeagueDbContext db)
 {
@@ -22,7 +23,7 @@ public class BeforePhotoRequests(LeagueDbContext db)
     public async Task<int> SyncAsync(CancellationToken ct)
     {
         var now = DateTime.UtcNow;
-        var activePhases = await db.LeaguePhases.Where(p => p.Status == PhaseStatus.Active).ToListAsync(ct);
+        var activePhases = await db.LeaguePhases.Where(p => p.Status == PhaseStatus.Active && p.League.UsesPhases).ToListAsync(ct);
         var activeIds = activePhases.Select(p => p.Id).ToList();
         var leagueIds = activePhases.Select(p => p.LeagueId).Distinct().ToList();
 

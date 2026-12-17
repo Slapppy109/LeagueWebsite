@@ -25,6 +25,7 @@ public class AdminController(
     UserManager<IdentityUser> userManager,
     CurrentPlayer currentPlayer,
     PhotoStorage photos,
+    MatchWorkflow workflow,
     IOptions<DataProtectionTokenProviderOptions> tokenOptions) : ControllerBase
 {
     public const string DeletedName = "Deleted player";
@@ -44,8 +45,10 @@ public class AdminController(
     }
 
     /// <summary>
-    /// Creates a league as Starting soon (Draft) with its phases (Upcoming, usual scoring). Optionally adds a player as
-    /// its manager (they join it). Players join through invites.
+    /// Creates a league as Starting soon (Draft) with its phases (Upcoming) and every round's dates. Rounds follow on
+    /// from the start date, RoundLengthDays each; a round must be played by 11:59 PM on its last day in the admin's
+    /// time zone (stored as UTC). The league's end date is the last round's last day. Optionally adds a player as its
+    /// manager (they join it). Players join through invites.
     /// </summary>
     [HttpPost("leagues")]
     public async Task<ActionResult<AdminLeague>> CreateLeague(CreateLeagueRequest request, CancellationToken ct)
@@ -55,12 +58,18 @@ public class AdminController(
         {
             ModelState.AddModelError(nameof(CreateLeagueRequest.Name), "A league with that name already exists.");
         }
-        for (var i = 0; i < request.PhasePoints.Count; i++)
+        var gameSystem = request.GameSystem.Trim();
+        if (!CreateLeagueRequest.GameSystems.Contains(gameSystem))
         {
-            if (request.PhasePoints[i] is < 1 or > 10000)
-            {
-                ModelState.AddModelError(nameof(CreateLeagueRequest.PhasePoints), $"Phase {i + 1}: points must be between 1 and 10000.");
-            }
+            ModelState.AddModelError(nameof(CreateLeagueRequest.GameSystem), "Leagues are for Warhammer 40,000 only.");
+        }
+        if (!request.UsesPhases && request.Phases.Count != 1)
+        {
+            ModelState.AddModelError(nameof(CreateLeagueRequest.Phases), "A league without phases has one set of scoring.");
+        }
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(request.TimeZone, out var timeZone))
+        {
+            ModelState.AddModelError(nameof(CreateLeagueRequest.TimeZone), "That time zone isn't known.");
         }
         Player? manager = null;
         if (request.ManagerPlayerId is int managerId)
@@ -77,20 +86,56 @@ public class AdminController(
         }
 
         var me = await currentPlayer.GetIdAsync(User, ct);
+        var start = request.StartDate!.Value;
         var league = new League
         {
             Name = name,
-            GameSystem = request.GameSystem.Trim(),
+            GameSystem = gameSystem,
             Status = LeagueStatus.Draft,
-            StartDate = request.StartDate,
+            StartDate = start,
             StartingElo = Math.Round(request.StartingElo, 2),
+            UsesPhases = request.UsesPhases,
+            RoundLengthDays = request.RoundLengthDays,
             CreatedBy = me,
             CreatedAt = DateTime.UtcNow
         };
-        for (var i = 0; i < request.PhasePoints.Count; i++)
+
+        // Each phase's rounds follow on from the last one's; a round runs RoundLengthDays calendar days.
+        var roundStart = start;
+        for (var i = 0; i < request.Phases.Count; i++)
         {
-            league.Phases.Add(new LeaguePhase { PhaseNumber = i + 1, Name = $"Phase {i + 1}", PointsLimit = request.PhasePoints[i] });
+            var p = request.Phases[i];
+            var phase = new LeaguePhase
+            {
+                PhaseNumber = i + 1,
+                Name = request.UsesPhases ? $"Phase {i + 1}" : "Season",
+                PointsLimit = p.PointsLimit,
+                WinPoints = p.WinPoints,
+                DrawPoints = p.DrawPoints,
+                LossPoints = p.LossPoints,
+                MaxPaintPoints = request.UsesPhases ? p.MaxPaintPoints : 0,   // no painting without phases
+                EloKFactor = p.EloKFactor,
+                StartDate = roundStart,
+                Status = PhaseStatus.Upcoming
+            };
+            for (var r = 1; r <= p.Rounds; r++)
+            {
+                var lastDay = roundStart.AddDays(request.RoundLengthDays - 1);
+                db.PhaseRounds.Add(new PhaseRound
+                {
+                    Phase = phase,
+                    RoundNumber = r,
+                    StartsOn = roundStart,
+                    PlayBy = EndOfDayUtc(lastDay, timeZone!),
+                    CreatedAt = DateTime.UtcNow
+                });
+                roundStart = roundStart.AddDays(request.RoundLengthDays);
+            }
+            phase.EndDate = roundStart.AddDays(-1);
+            league.Phases.Add(phase);
         }
+        league.EndDate = roundStart.AddDays(-1);
+
         if (manager is not null)
         {
             league.Members.Add(new LeagueMember
@@ -102,6 +147,15 @@ public class AdminController(
         await db.SaveChangesAsync(ct);
 
         return await LeagueRows(league.Id).SingleAsync(ct);
+    }
+
+    /// <summary>11:59 PM on a calendar day in a time zone, as UTC. Clock changes happen at night, never at 11:59 PM,
+    /// but a skipped minute moves the deadline forward an hour rather than failing.</summary>
+    private static DateTime EndOfDayUtc(DateOnly day, TimeZoneInfo timeZone)
+    {
+        var local = day.ToDateTime(new TimeOnly(23, 59));   // Kind: Unspecified, as ConvertTimeToUtc needs
+        if (timeZone.IsInvalidTime(local)) local = local.AddHours(1);
+        return TimeZoneInfo.ConvertTimeToUtc(local, timeZone);
     }
 
     /// <summary>
@@ -243,7 +297,8 @@ public class AdminController(
 
     /// <summary>
     /// Deletes an account. They can no longer sign in (email scrubbed, no password, locked, roles removed) and their
-    /// unplayed games are cancelled. Their rosters, paint submissions and photos, notifications and waiting invites
+    /// unplayed games are cancelled, and results waiting for them to confirm are confirmed automatically (Elo and
+    /// points apply as usual). Their rosters, paint submissions and photos, notifications and waiting invites
     /// are deleted. The player row stays as "Deleted player", with its memberships, so games already played,
     /// standings and Elo don't change. Not yourself.
     /// </summary>
@@ -255,6 +310,18 @@ public class AdminController(
         if (player!.Id == await currentPlayer.GetIdAsync(User, ct))
         {
             return Problem(statusCode: StatusCodes.Status400BadRequest, title: "You can't delete your own account.");
+        }
+
+        // Nobody else can confirm a result that waits on them, and it would lock the opponent's roster for good.
+        // Done before the delete's transaction: ConfirmAsync runs its own. Disputed results are left for a manager.
+        var waitingOnThem = await db.Matches
+            .Where(m => m.Status == MatchStatus.Played && m.SubmittedAt != null && m.ConfirmedAt == null &&
+                        m.SubmittedBy != id && (m.Player1Id == id || m.Player2Id == id))
+            .Select(m => m.Id)
+            .ToListAsync(ct);
+        foreach (var matchId in waitingOnThem)
+        {
+            await workflow.ConfirmAsync(matchId, null, ct);
         }
 
         var now = DateTime.UtcNow;
@@ -312,12 +379,15 @@ public class AdminController(
     private IQueryable<AdminLeague> LeagueRows(int? onlyId = null) =>
         db.Leagues.AsNoTracking().Where(l => onlyId == null || l.Id == onlyId).Select(l => new AdminLeague(
             l.Id, l.Name, l.Status, l.StartDate,
-            l.EndDate ?? l.Phases.Max(p => p.EndDate),
+            // The league's own end date; for a finished league without one, its last phase's. A running league has
+            // none yet (Max skips the phases still open, so it would pick an earlier phase's end).
+            l.EndDate ?? (l.Status == LeagueStatus.Finished ? l.Phases.Max(p => p.EndDate) : null),
             l.Members.Count,
             l.Members.Where(m => m.Role == MemberRole.Manager && m.Player.DeletedAt == null)
                 .OrderBy(m => m.Player.DisplayName).Select(m => m.Player.DisplayName).ToList(),
             l.Phases.Count,
-            l.Phases.Where(p => p.Status == PhaseStatus.Active).Select(p => (int?)p.PhaseNumber).FirstOrDefault()));
+            l.Phases.Where(p => p.Status == PhaseStatus.Active).Select(p => (int?)p.PhaseNumber).FirstOrDefault(),
+            l.UsesPhases));
 
     private async Task<ActionResult<AdminPlayer>> PlayerRowAsync(int id, CancellationToken ct) =>
         (await Players(ct)).Value!.Single(p => p.Id == id);

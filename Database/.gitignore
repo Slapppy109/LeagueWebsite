@@ -3,3 +3,6 @@
 *.db-wal
 *.db-shm
 *.db-journal
+
+# Test data with a shared test password (Seed/DevTestData.sql); never commit it
+Seed/DevTestData.sql

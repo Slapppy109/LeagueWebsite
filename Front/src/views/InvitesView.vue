@@ -6,6 +6,7 @@ import LeagueSelector from '@/components/LeagueSelector.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useLeagueStore } from '@/stores/league'
 import { shortDate } from '@/utils/format'
+import PageSkeleton from '@/components/PageSkeleton.vue'
 
 // League managers (and admins) send one-use invite links and keep track of them here.
 // Only the code's hash is stored, so a link is shown once: right after it is created or replaced.
@@ -359,6 +360,7 @@ async function confirmDialog() {
 
     <template v-else>
       <div v-if="loadError" class="error-banner" role="alert">{{ loadError }}</div>
+      <PageSkeleton v-else-if="!options" layout="invites" />
       <p v-else-if="!loading && leagueId === null" class="card muted">
         You don't manage a league yet.
       </p>
@@ -488,7 +490,7 @@ async function confirmDialog() {
             </div>
           </div>
 
-          <p v-if="loading" class="empty muted">Loading…</p>
+          <PageSkeleton v-if="loading" layout="rows" :count="4" />
           <p v-else-if="shown.length === 0" class="empty muted">No invites here.</p>
 
           <ul v-else-if="isPhone" class="invite-list">
@@ -660,7 +662,7 @@ async function confirmDialog() {
 
 h1 {
   margin: 0;
-  font-size: 1.9rem;
+  font-size: var(--page-title-size);
   line-height: 1.2;
 }
 
@@ -685,7 +687,7 @@ h1 {
 
 h2 {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1.25rem;
 }
 
 .error-banner {
@@ -705,7 +707,7 @@ h2 {
 
 .no-access h2 {
   margin: 0.5rem 0 0.25rem;
-  font-size: 1.2rem;
+  font-size: 1.35rem;
   color: var(--text);
 }
 
@@ -831,7 +833,7 @@ h2 {
   background: var(--surface);
   color: var(--text);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(21, 13, 11, 0.15);
+  box-shadow: var(--shadow-raised);
 }
 
 .create .form-error {
@@ -1006,7 +1008,7 @@ h2 {
 
 @media (max-width: 640px) {
   h1 {
-    font-size: 1.5rem;
+    font-size: var(--page-title-size-phone);
   }
 
   .create-row,

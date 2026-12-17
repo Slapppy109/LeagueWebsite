@@ -1,0 +1,10 @@
+# Local testing only (not part of the site)
+# Start scripts that run the API and the site on this computer
+start-dev.cmd
+start-site.cmd
+# The site's dev-server output (start-site.cmd)
+Front/dev-server.log
+# Files the Claude desktop app saves into the project
+Claude outputs/
+# Claude's project briefing (kept local)
+CLAUDE.md

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import {
   ApiError,
   MAX_PHOTO_BYTES,
@@ -8,7 +8,7 @@ import {
   type PaintPhase,
   type PlayerSummary,
 } from '@/api/client'
-import { shortDate } from '@/utils/format'
+import { deadline, shortDate } from '@/utils/format'
 
 // Before/after painting photos per phase. Only the owner can upload, and only for the active phase.
 const props = defineProps<{
@@ -38,6 +38,18 @@ const upcomingText = computed(() => {
     ? `Phase ${names} (${pts} pts) opens later. You'll be asked for a before photo when it starts.`
     : `Phases ${names} (${pts} pts) open later. You'll be asked for a before photo when each starts.`
 })
+
+// Only leagues with phases have painting (PlayerView hides this tab otherwise).
+const phaseLabel = (p: PaintPhase) => p.name
+
+// Uploads close at the phase's deadline. The API says canUpload when the page loads; a page left open past the
+// deadline closes them itself (the API refuses late uploads either way).
+const now = ref(Date.now())
+const clock = window.setInterval(() => (now.value = Date.now()), 30_000)
+onBeforeUnmount(() => window.clearInterval(clock))
+const closed = (p: PaintPhase) =>
+  p.uploadsCloseAt != null && now.value > Date.parse(p.uploadsCloseAt)
+const canUpload = (p: PaintPhase) => p.canUpload && !closed(p)
 
 const input = ref<HTMLInputElement | null>(null)
 const target = ref<{ phaseId: number; slot: 'before' | 'after' } | null>(null)
@@ -108,10 +120,10 @@ function statusPill(p: PaintPhase) {
           <span class="pill" :class="statusPill(p).pill">{{ statusPill(p).text }}</span>
         </div>
 
-        <div v-if="p.canUpload && !p.before" class="start-here" role="note">
+        <div v-if="canUpload(p) && !p.before" class="start-here" role="note">
           <strong>Start here: upload your before photo.</strong>
-          Take a photo of your army as it is now, at the start of {{ p.name }}. The after photo can
-          be added once the before photo is in.
+          Take a photo of your army as it is now, at the start of {{ phaseLabel(p) }}. The after
+          photo can be added once the before photo is in.
         </div>
 
         <div class="photos">
@@ -119,7 +131,7 @@ function statusPill(p: PaintPhase) {
             <img
               v-if="p.before"
               :src="p.before.url"
-              :alt="`Before photo, ${p.name}`"
+              :alt="`Before photo, ${phaseLabel(p)}`"
               loading="lazy"
             />
             <div v-else class="empty-photo" :class="{ due: p.status === 'Active' }">
@@ -130,13 +142,18 @@ function statusPill(p: PaintPhase) {
             </figcaption>
           </figure>
           <figure class="photo">
-            <img v-if="p.after" :src="p.after.url" :alt="`After photo, ${p.name}`" loading="lazy" />
+            <img
+              v-if="p.after"
+              :src="p.after.url"
+              :alt="`After photo, ${phaseLabel(p)}`"
+              loading="lazy"
+            />
             <div v-else class="empty-photo">
               {{
                 p.status !== 'Active'
                   ? 'No after photo'
                   : p.before
-                    ? 'After photo due at phase end'
+                    ? 'After photo due at the end of the phase'
                     : 'Add the before photo first'
               }}
             </div>
@@ -148,7 +165,7 @@ function statusPill(p: PaintPhase) {
 
         <p v-if="p.pointsAwarded != null && p.notes" class="muted note">"{{ p.notes }}"</p>
 
-        <div v-if="p.canUpload" class="btn-row upload">
+        <div v-if="canUpload(p)" class="btn-row upload">
           <button
             type="button"
             class="btn"
@@ -173,7 +190,15 @@ function statusPill(p: PaintPhase) {
           >
         </div>
         <p v-if="error?.phaseId === p.phaseId" class="form-error" role="alert">{{ error.text }}</p>
-        <p v-if="p.canUpload" class="hint">JPEG, PNG or WebP, up to 10 MB.</p>
+        <p v-if="canUpload(p)" class="hint">
+          JPEG, PNG or WebP, up to 10 MB.<template v-if="p.uploadsCloseAt">
+            Uploads close {{ deadline(p.uploadsCloseAt) }}.</template
+          >
+        </p>
+        <!-- The page was open when the phase ended: say why the buttons went away. -->
+        <p v-else-if="p.canUpload && closed(p)" class="hint">
+          Uploads closed {{ deadline(p.uploadsCloseAt!) }}, at the end of {{ phaseLabel(p) }}.
+        </p>
       </section>
     </div>
     <!-- Phases that haven't started share one line instead of a card each. -->

@@ -15,6 +15,17 @@ ASP.NET Core Web API (.NET 10) for the league site, using EF Core with SQLite.
    ```
    It listens on http://localhost:5008. `GET /api/health` reports whether the database is readable.
 
+## Tests
+`LeagueApi.Tests` (xUnit v3) covers the rules that need no database: Elo (`EloCalculator`), league points
+(`MatchScoring`), when a roster can change (`RosterRules`), battle report links (`Links`), invite codes, the league
+schedule (`LeagueSchedule.CurrentPhase`) and the Player page builder (current round, painting, leagues without phases,
+roster wording). Run them from `Back`:
+```
+dotnet test
+```
+`Back/global.json` switches `dotnet test` to Microsoft Testing Platform, which the .NET 10 SDK needs for xUnit v3
+(without it: "Testing with VSTest target is no longer supported").
+
 ## Sign-in and invites
 - **Invite-only.** Accounts are created at `/register` with a single-use invite code. Only the SHA-256 hash of a
   code is stored, so a code is shown once when it's created and can't be looked up later.
@@ -38,7 +49,7 @@ ASP.NET Core Web API (.NET 10) for the league site, using EF Core with SQLite.
 - **Session:** an HttpOnly, SameSite=Strict cookie (`league.auth`), 30 days with "Keep me signed in".
   Its encryption keys are stored in `App_Data/keys` (git-ignored), so restarts don't sign everyone out.
 - **Private by default:** every endpoint needs a signed-in user unless it's marked `[AllowAnonymous]`
-  (only `/api/health`, register, login and logout are).
+  (only `/api/health`, register, login, logout and reset-password are).
 - **Protection:** passwords need at least 10 characters; 5 wrong passwords lock the account for 15 minutes;
   register and login allow 10 requests per minute per IP address.
 
@@ -48,6 +59,7 @@ ASP.NET Core Web API (.NET 10) for the league site, using EF Core with SQLite.
 | `POST /api/auth/login` | anyone | sign in |
 | `POST /api/auth/logout` | anyone | sign out |
 | `GET /api/auth/me` | signed in | current user, admin flag, leagues and roles |
+| `POST /api/auth/reset-password` | anyone with a reset link (rate-limited) | set a new password from a link made on the Admin page; returns the email so the page can offer to sign in |
 | `GET /api/invites/options` | admin / manager | leagues you can invite to |
 | `POST /api/invites` | admin / manager | create an invite: a link (returns the code once), or with `invitedPlayerId` straight to an existing player |
 | `GET /api/invites?leagueId=` | admin / manager | recent invites you can see, with note and status (`leagueId` optional) |
@@ -109,6 +121,48 @@ Only your own notifications are returned or changed.
 - League managers get an action item when a result is disputed. It has no buttons and stays until the dispute is
   settled (there's no endpoint for settling disputes yet).
 
+### Admin page
+Site admins only (`[Authorize(Roles = Admin)]`). A site admin also manages every league, even ones they don't play in.
+
+| Endpoint | What |
+|---|---|
+| `GET /api/admin/leagues` | every league: running and starting soon first (latest start first), then finished (latest end first), with players, managers and current phase |
+| `POST /api/admin/leagues` | create a league as Starting soon (Draft): see **Creating a league** below. Players join through invites |
+| `DELETE /api/admin/leagues/{id}` | delete a league and everything in it (phases, rounds, matches, rosters, paint photos, invites, notifications, memberships) in one transaction; players keep their accounts |
+| `GET /api/admin/players` | every account that hasn't been deleted, with last sign-in and their leagues and roles |
+| `PUT /api/admin/players/{id}/admin` | make a player a site admin or remove it (not yourself, so there's always an admin) |
+| `PUT /api/admin/players/{id}/leagues/{leagueId}/role` | make a player Manager or Player in one of their leagues |
+| `POST /api/admin/players/{id}/password-reset` | a one-time reset link (works once, for one day) for the admin to send; `signOutEverywhere` also ends their sessions and blocks sign-in until they use it |
+| `DELETE /api/admin/players/{id}` | delete an account (not yourself): sign-in scrubbed and locked, unplayed games cancelled, results waiting for them to confirm confirmed automatically (Elo and points apply), rosters, photos, invites and notifications deleted. The player row stays as "Deleted player" so standings and Elo don't change |
+
+Role and admin changes reach the other person within a minute (their sign-in cookie is re-checked every minute).
+
+#### Creating a league
+`POST /api/admin/leagues` takes the league's name, `gameSystem` (Warhammer 40,000 only), a required `startDate`,
+`startingElo`, an optional `managerPlayerId` (they join as Manager), `usesPhases`, `roundLengthDays` (1–60), the admin's
+browser `timeZone` (IANA, e.g. `America/New_York`) and `phases`, in order. Each phase has `pointsLimit`, `rounds`,
+`winPoints` / `drawPoints` / `lossPoints` (league points, 0–20), `maxPaintPoints` (0–20) and `eloKFactor` (1–50).
+
+The API then draws the whole schedule:
+- Rounds follow on from the start date, `roundLengthDays` each; the next phase starts the day after the last round of
+  the one before. Every round gets a `PhaseRounds` row: `StartsOn` is its first day and `PlayBy` is 11:59 PM on its last
+  day in the admin's time zone, stored as UTC (the conversion uses the time zone's rules, so daylight saving is right).
+- Each phase gets its first and last day, and the league's `EndDate` is the last round's last day.
+- The league then runs itself (`Services/LeagueSchedule.cs`, checked when the API starts and every minute): it stays
+  Draft until midnight on the start date, in the admin's time zone, then turns Active with phase 1 Active. Each phase
+  stays Active until its last round's `PlayBy`; the next phase starts straight after. After the last deadline, the
+  last phase and the league are Finished. Leagues without `RoundLengthDays` (made with SQL) are left to the manager.
+- `usesPhases: false` is a league of rounds only: send exactly one phase. It is saved as one phase named "Season", which
+  the site doesn't show (games, standings and rosters all belong to a phase). `LeagueDetail`,
+  `MyActiveLeague`, `MyManagedLeague`, `AdminLeague` and the invite pages' league info carry `usesPhases` for this.
+  Such a league has no painting: its phase gets `MaxPaintPoints` 0, nobody is asked for a before photo, the painting
+  endpoint returns `[]` and uploads are refused (409). Pages follow it by round instead: `LeagueDetail` and
+  `MyActiveLeague` carry `currentRound` (the active phase's first round whose `PlayBy` hasn't passed, else its last).
+
+Dates and times follow one rule everywhere: the API stores and returns UTC, and the site shows them in the viewer's own
+time zone.
+A site invite with no league is made on the Invites page (`POST /api/invites` with no league).
+
 ### Game rules (in `Domain/`)
 - **Results:** one player submits, the opponent confirms. League points come from the phase (win 3 / loss 1 /
   draw 2, a 2000-point win 5) and are stored when the result is submitted. Elo changes when it's confirmed.
@@ -127,10 +181,12 @@ Only your own notifications are returned or changed.
   a draw or a game you missed. A win locks it until your next game. Not while a result is waiting for confirmation,
   and not if a manager locked it.
 - **Photos:** JPEG, PNG or WebP (checked by the file's first bytes), up to 10 MB, stored in `Photos:Path`
-  (default `App_Data/photos`, git-ignored). No uploads once paint points are awarded.
+  (default `App_Data/photos`, git-ignored). No uploads once paint points are awarded, or once the phase ends: for a league made with the
+  form that's its last round's `PlayBy`, sent as `uploadsCloseAt` on the Painting tab, which hides the buttons then.
 - **Before photo first:** when a phase is active, every player without a before photo gets a
   `BeforePhotoRequested` action in the bell (`Services/BeforePhotoRequests.cs`; checked when the API starts and
-  every 15 minutes, so a newly started phase is picked up within 15 minutes). It clears as soon as the before photo is
+  every 15 minutes, and within a minute when the league schedule starts a phase; a phase a manager starts by hand is
+  picked up within 15 minutes). It clears as soon as the before photo is
   uploaded or the player chooses Ignore, and requests for a finished phase clear by themselves. An after photo without a before photo is refused
   by the API (409) and by the database. Each player is asked once per phase.
 
@@ -145,6 +201,13 @@ Only your own notifications are returned or changed.
 - The API opens the file read-write but never creates it, so a missing database shows up as an error
   instead of an empty new file. Foreign keys are switched on for every connection.
 
+## On the home server
+- Put a reverse proxy (Caddy, nginx …) in front: it handles https, serves the built site (`Front/dist`) and passes
+  `/api` to the API. The API reads the proxy's `X-Forwarded-For` / `X-Forwarded-Proto` headers, so rate limits count
+  each visitor and https redirects work. It trusts a proxy on the same machine only; if the proxy runs elsewhere
+  (another container), set `ReverseProxy:Address` to its IP in `appsettings.Production.json`.
+- Outside Development the sign-in cookie is only sent over https, so signing in over plain http won't stick.
+
 ## Layout
 - `Data/LeagueDbContext.cs`: the DbContext (Identity's tables, one `DbSet` per league table, plus the four views)
 - `Data/Entities`: one class per table
@@ -156,8 +219,8 @@ Only your own notifications are returned or changed.
 - `Auth`: invite codes, roles, first-run admin invite, rate-limit policy name
 - `Domain`: game rules with no database code (Elo, league points, roster locking, links)
 - `PlayerPage`: loads a league's rows (`PlayerPageData`) and builds the Player page responses (`PlayerPageBuilder`)
-- `Services`: current player, match result workflow, photo storage, no-show auto-confirm, invites (joining and invite notifications)
-- `Controllers`: API endpoints (`/api/health`, `/api/leagues`, `/api/auth`, `/api/invites`, players, matches, roster, painting, photos)
+- `Services`: current player, match result workflow, photo storage, no-show auto-confirm, league schedule, invites (joining and invite notifications)
+- `Controllers`: API endpoints (`/api/health`, `/api/leagues`, `/api/auth`, `/api/invites`, `/api/admin`, players, matches, roster, painting, photos, notifications)
 
 ## Type notes
 - Elo values are `double` (SQLite has no decimal type, and EF can't sort decimals in SQLite).

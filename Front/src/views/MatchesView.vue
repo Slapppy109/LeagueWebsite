@@ -4,7 +4,9 @@ import { RouterLink, useRoute } from 'vue-router'
 import * as api from '@/api/client'
 import LeagueSelector from '@/components/LeagueSelector.vue'
 import MatchItem from '@/components/matches/MatchItem.vue'
+import PhaseSteps from '@/components/PhaseSteps.vue'
 import { armyLine, dayOnly, deadline, leagueSubLine, shortDate, timeLeft } from '@/utils/format'
+import PageSkeleton from '@/components/PageSkeleton.vue'
 
 // Every game in a league: the round being played now (with its "play by" deadline) and the history, one collapsible
 // section per round. Rounds start collapsed on "All matches" and open on "My matches". Results are entered on your
@@ -60,7 +62,11 @@ watch(filter, () => (opened.value = {}))
 const finished = computed(() => league.value?.status === 'Finished')
 const current = computed(() => data.value?.current ?? null)
 const currentSub = computed(() => (league.value ? leagueSubLine(league.value) : ''))
-const roundName = (r: api.MatchRound) => `Phase ${r.phaseNumber} · Round ${r.roundNumber}`
+// A league without phases numbers its rounds without them.
+const roundName = (r: api.MatchRound) =>
+  league.value?.usesPhases === false
+    ? `Round ${r.roundNumber}`
+    : `Phase ${r.phaseNumber} · Round ${r.roundNumber}`
 
 const subtitle = computed(() => {
   const c = current.value
@@ -196,7 +202,7 @@ const playerLink = (p: api.PlayerRef) => ({
       />
     </div>
 
-    <p v-if="loading && !data" class="muted">Loading…</p>
+    <PageSkeleton v-if="loading && !data" layout="matches" />
     <div v-else-if="error" class="error-banner" role="alert">{{ error }}</div>
 
     <template v-else-if="league && data">
@@ -223,6 +229,13 @@ const playerLink = (p: api.PlayerRef) => ({
           <div>
             <p class="kicker">Current round</p>
             <h2 id="current-title">{{ roundName(current) }}</h2>
+            <PhaseSteps
+              v-if="league.usesPhases"
+              class="round-phase"
+              :count="league.phases.length"
+              :current="current.phaseNumber"
+              :limits="league.phases.map((p) => p.pointsLimit)"
+            />
           </div>
           <div v-if="current.playBy" class="deadline">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -277,7 +290,9 @@ const playerLink = (p: api.PlayerRef) => ({
           {{
             league.status === 'Draft'
               ? "The league hasn't started yet. The first round will show up here."
-              : 'No round is being played right now. The next one will show up here once it is drawn.'
+              : league.currentRound
+                ? `Round ${league.currentRound.roundNumber} hasn't been drawn yet. Its games will show up here once it is.`
+                : 'No round is being played right now. The next one will show up here once it is drawn.'
           }}
         </p>
       </section>
@@ -391,6 +406,12 @@ const playerLink = (p: api.PlayerRef) => ({
 </template>
 
 <style scoped>
+.round-phase {
+  width: 15rem;
+  max-width: 100%;
+  margin-top: 0.6rem;
+}
+
 .matches-page {
   display: flex;
   flex-direction: column;
@@ -406,7 +427,7 @@ const playerLink = (p: api.PlayerRef) => ({
 
 h1 {
   margin: 0;
-  font-size: 1.9rem;
+  font-size: var(--page-title-size);
   line-height: 1.2;
 }
 
@@ -424,18 +445,13 @@ h1 {
   gap: 0.6rem;
   padding: 0.6rem 0.875rem;
   border-radius: 10px;
-  background: var(--mud-100);
-  color: var(--asphalt-500);
+  background: var(--surface-sunken);
+  color: var(--text);
   font-size: 0.9rem;
 }
 
 .finished-banner svg {
   flex-shrink: 0;
-}
-
-:root[data-theme='dark'] .finished-banner {
-  background: var(--night-700);
-  color: var(--mud-200);
 }
 
 .list-card {
@@ -461,7 +477,7 @@ h1 {
 
 .card-top h2 {
   margin: 0;
-  font-size: 1.2rem;
+  font-size: 1.35rem;
 }
 
 .kicker {
@@ -470,11 +486,7 @@ h1 {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--rust-700);
-}
-
-:root[data-theme='dark'] .kicker {
-  color: var(--martian-400);
+  color: var(--text-accent);
 }
 
 .count {
@@ -494,11 +506,7 @@ h1 {
 
 .deadline svg {
   flex-shrink: 0;
-  color: var(--rust-700);
-}
-
-:root[data-theme='dark'] .deadline svg {
-  color: var(--martian-400);
+  color: var(--text-accent);
 }
 
 .due {
@@ -508,11 +516,7 @@ h1 {
 
 .due .left {
   font-weight: 600;
-  color: var(--martian-800);
-}
-
-:root[data-theme='dark'] .due .left {
-  color: var(--martian-300);
+  color: var(--text-attention);
 }
 
 .games {
@@ -553,7 +557,7 @@ h1 {
   background: var(--surface);
   color: var(--text);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(21, 13, 11, 0.15);
+  box-shadow: var(--shadow-raised);
 }
 
 /* The rounds scroll inside the card once there are many. */
@@ -648,7 +652,7 @@ h1 {
 }
 
 .dialog-head h2 {
-  font-size: 1.15rem;
+  font-size: 1.25rem;
 }
 
 .dialog-head p {
@@ -671,7 +675,7 @@ h1 {
 
 @media (max-width: 720px) {
   h1 {
-    font-size: 1.5rem;
+    font-size: var(--page-title-size-phone);
   }
 
   .top {
@@ -685,7 +689,7 @@ h1 {
   }
 
   .card-top h2 {
-    font-size: 1.1rem;
+    font-size: 1.25rem;
   }
 
   .byes,

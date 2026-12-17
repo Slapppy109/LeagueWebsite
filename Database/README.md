@@ -30,6 +30,8 @@ sqlite3 league.db ".read Migrations/003_invite_notes_and_revoke.sql"
 sqlite3 league.db ".read Migrations/004_direct_invites.sql"
 sqlite3 league.db ".read Migrations/005_force_disposition.sql"
 sqlite3 league.db ".read Migrations/006_match_rounds.sql"
+sqlite3 league.db ".read Migrations/007_admin_accounts.sql"
+sqlite3 league.db ".read Migrations/008_league_schedule.sql"
 ```
 A database created from the current scripts already has every change and needs none of them.
 
@@ -41,6 +43,8 @@ A database created from the current scripts already has every change and needs n
 | `004_direct_invites.sql` | Invites sent straight to an existing player (`InvitedPlayerId`), a Declined state, and `Notifications.InviteId`. Run it only once |
 | `005_force_disposition.sql` | Each roster's usual Force Disposition and the one each army used in a match (`PhaseRosters` / `MatchArmies.ForceDisposition`). Run it only once |
 | `006_match_rounds.sql` | Rounds for the Matches page: `Matches.RoundNumber` (existing games are numbered in the order they were played, nobody twice in a round) and the `PhaseRounds` table with each round's start date and "play by" deadline. Run it only once |
+| `007_admin_accounts.sql` | For the Admin page: `Players.LastSignInAt` (shown in the accounts list) and `Players.DeletedAt` (a deleted account's row stays as "Deleted player" so past games, standings and Elo don't change). Run it only once |
+| `008_league_schedule.sql` | For the Create league form: `Leagues.UsesPhases` (0 = a league of rounds only; it still has one phase, which pages hide) and `Leagues.RoundLengthDays`. Run it only once |
 
 ## Layout
 - `00_run_all.sql`: creates everything in dependency order
@@ -52,7 +56,9 @@ A database created from the current scripts already has every change and needs n
 ## Rounds and deadlines
 Each game belongs to a round of its phase (`Matches.RoundNumber`). The Matches page shows the earliest round of the
 active phase that still has a game without a confirmed result as the **current round**; every earlier round is history.
-There's no screen for drawing rounds yet, so add the games and the round's dates with SQL, e.g. round 5 of phase 2:
+A league made with the Admin page's **Create league** form gets every round's dates when it's created (see
+`Back/README.md`, Creating a league). There's no screen for pairing games yet, so add the games with SQL, and for older
+leagues the round's dates too, e.g. round 5 of phase 2:
 ```
 INSERT INTO PhaseRounds (PhaseId, RoundNumber, StartsOn, PlayBy) VALUES (2, 5, '2026-12-16', '2026-12-22 04:59:00');
 INSERT INTO Matches (LeagueId, PhaseId, RoundNumber, Player1Id, Player2Id) VALUES (1, 2, 5, 3, 7), (1, 2, 5, 4, 9);

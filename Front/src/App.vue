@@ -230,7 +230,7 @@ button {
 
 body {
   margin: 0;
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-body);
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
@@ -269,7 +269,7 @@ a:hover {
 
 .form-card h1 {
   margin-top: 0;
-  font-size: 1.5rem;
+  font-size: 1.8rem;
 }
 
 .field {
@@ -371,7 +371,9 @@ a:hover {
 <style scoped>
 .site-header {
   position: relative; /* the phone notification panel is placed under the header */
-  z-index: 30;
+  /* Above the league selector (31–32), so the bell's panel, which sits inside the header, opens over it;
+     below dialogs (50). */
+  z-index: 35;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -385,8 +387,10 @@ a:hover {
 
 .brand {
   color: var(--header-text);
+  font-size: 1.3rem; /* display font (league.css), which runs narrow */
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   text-decoration: none;
 }
 
@@ -425,7 +429,7 @@ a:hover {
 .theme-toggle {
   background: transparent;
   color: var(--header-link);
-  border: 1px solid var(--night-500);
+  border: 1px solid var(--header-control-border);
   border-radius: 999px;
   padding: 0.15rem 0.7rem;
   font: inherit;
@@ -514,7 +518,7 @@ a:hover {
   flex-basis: 100%;
   margin-top: 0.75rem;
   padding-top: 0.5rem;
-  border-top: 1px solid var(--night-600);
+  border-top: 1px solid var(--header-divider);
 }
 
 .mobile-nav {
@@ -541,7 +545,7 @@ a:hover {
   justify-content: space-between;
   gap: 0.5rem 1rem;
   padding: 0.75rem 0 0.25rem;
-  border-top: 1px solid var(--night-600);
+  border-top: 1px solid var(--header-divider);
   color: var(--header-link);
   font-size: 0.95rem;
 }
@@ -562,7 +566,7 @@ a:hover {
   margin-top: 0.25rem;
   padding: 0.5rem 0;
   border: none;
-  border-top: 1px solid var(--night-600);
+  border-top: 1px solid var(--header-divider);
   background: none;
   color: var(--header-link);
   font: inherit;
@@ -576,7 +580,7 @@ a:hover {
 }
 
 .muted-light {
-  color: var(--mud-300);
+  color: var(--header-text-muted);
   font-size: 0.85rem;
 }
 

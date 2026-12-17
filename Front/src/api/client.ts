@@ -237,6 +237,8 @@ export interface InviteLeagueInfo {
   phaseCount: number
   pointsLimit: number | null
   startingElo: number
+  /** False: a league of rounds only. */
+  usesPhases: boolean
 }
 
 export type InvitePreviewStatus = 'Valid' | 'Expired' | 'Revoked' | 'Used' | 'NotFound'
@@ -308,6 +310,18 @@ export interface LeagueDetail {
   noShowWinnerScore: number
   currentPhaseId: number | null
   phases: PhaseInfo[]
+  /** False: a league of rounds only, with no painting. It has one phase, which pages don't show. */
+  usesPhases: boolean
+  /** The active phase's round being played; null when no phase is active or it has no rounds. */
+  currentRound: RoundInfo | null
+}
+
+/** A round of the active phase: the first whose deadline hasn't passed, else the last. */
+export interface RoundInfo {
+  roundNumber: number
+  roundCount: number
+  startsOn: string | null
+  playBy: string | null
 }
 
 // ---------- Force Disposition ----------
@@ -522,6 +536,8 @@ export interface PaintPhase {
   notes: string | null
   paintStatus: string
   canUpload: boolean
+  /** When uploads close: the phase's last "play by" deadline (UTC). Null when a manager ends the phase by hand. */
+  uploadsCloseAt: string | null
 }
 
 const playerPath = (leagueId: number, playerId: number) =>
@@ -725,6 +741,9 @@ export interface MyActiveLeague {
   nextUp: MyNextUp | null
   /** A result is waiting for you to confirm or dispute. */
   resultToConfirm: boolean
+  /** False: a league of rounds only. */
+  usesPhases: boolean
+  currentRound: RoundInfo | null
 }
 
 export interface MyArchivedLeague {
@@ -754,6 +773,8 @@ export interface MyManagedLeague {
   startDate: string | null
   endDate: string | null
   playerCount: number
+  /** False: a league of rounds only. */
+  usesPhases: boolean
 }
 
 export interface MyLeagues {
@@ -778,6 +799,8 @@ export interface AdminLeague {
   managers: string[]
   phaseCount: number
   currentPhaseNumber: number | null
+  /** False: a league of rounds only (it has one phase, which pages don't show). */
+  usesPhases: boolean
 }
 
 export interface AdminPlayerLeague {
@@ -799,14 +822,31 @@ export interface AdminPlayer {
   leagues: AdminPlayerLeague[]
 }
 
+/** One phase of a new league. */
+export interface CreatePhaseRequest {
+  pointsLimit: number
+  rounds: number
+  winPoints: number
+  drawPoints: number
+  lossPoints: number
+  maxPaintPoints: number
+  eloKFactor: number
+}
+
+/**
+ * The API draws every round from startDate: rounds follow on, roundLengthDays each, and must be played by 11:59 PM on
+ * their last day in timeZone (the browser's, e.g. "America/New_York"). Without phases, send exactly one phase.
+ */
 export interface CreateLeagueRequest {
   name: string
   gameSystem: string
-  startDate: string | null
+  startDate: string
   startingElo: number
   managerPlayerId: number | null
-  /** Points limit of each phase, in order. */
-  phasePoints: number[]
+  usesPhases: boolean
+  roundLengthDays: number
+  timeZone: string
+  phases: CreatePhaseRequest[]
 }
 
 /** url is a site path ("/reset-password?…"); shown once. */

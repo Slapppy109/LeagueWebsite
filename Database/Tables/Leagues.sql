@@ -9,10 +9,14 @@ CREATE TABLE IF NOT EXISTS Leagues (
     EndDate           TEXT    NULL,     -- 'YYYY-MM-DD'
     StartingElo       REAL    NOT NULL DEFAULT 1500,
     NoShowWinnerScore INTEGER NOT NULL DEFAULT 80,  -- VP awarded to the present player (absent player gets 0)
+    UsesPhases        INTEGER NOT NULL DEFAULT 1,   -- 0: a league of rounds only (it still has one phase, which pages don't show)
+    RoundLengthDays   INTEGER NULL,                 -- days in each round, as set when the league was created
     CreatedBy         INTEGER NULL,
     CreatedAt         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
     CONSTRAINT FK_Leagues_CreatedBy FOREIGN KEY (CreatedBy) REFERENCES Players (Id),
     CONSTRAINT CK_Leagues_Status CHECK (Status IN ('Draft', 'Active', 'Finished')),
     CONSTRAINT CK_Leagues_Dates CHECK (EndDate IS NULL OR StartDate IS NULL OR EndDate >= StartDate),
-    CONSTRAINT CK_Leagues_NoShowScore CHECK (NoShowWinnerScore >= 0)
+    CONSTRAINT CK_Leagues_NoShowScore CHECK (NoShowWinnerScore >= 0),
+    CONSTRAINT CK_Leagues_UsesPhases CHECK (UsesPhases IN (0, 1)),
+    CONSTRAINT CK_Leagues_RoundLength CHECK (RoundLengthDays IS NULL OR RoundLengthDays >= 1)
 );

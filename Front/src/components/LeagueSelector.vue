@@ -52,7 +52,7 @@ const active = computed(() =>
       id: l.leagueId,
       name: l.name,
       sub: l.phaseNumber
-        ? `Phase ${l.phaseNumber} · ${l.pointsLimit} pts · started ${dayOnly(l.startDate)}`
+        ? `${l.usesPhases ? `Phase ${l.phaseNumber} · ` : ''}${l.pointsLimit} pts · started ${dayOnly(l.startDate)}`
         : l.status === 'Draft'
           ? 'Starting soon'
           : `Started ${dayOnly(l.startDate)}`,
@@ -376,7 +376,7 @@ watch(
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: 0 14px 34px rgba(21, 13, 11, 0.25);
+  box-shadow: var(--shadow-pop);
   padding: 0.25rem 0 0.5rem;
 }
 
@@ -426,33 +426,19 @@ hr {
 }
 
 .option[aria-current='page'] {
-  background: var(--martian-50);
-}
-
-:root[data-theme='dark'] .option[aria-current='page'] {
-  background: var(--night-700);
+  background: var(--highlight-bg);
 }
 
 /* Finished leagues: grey (still readable: 4.5:1+), with a flag and a badge. */
 .option.finished .name,
 .option.finished .sub {
-  color: #776d67;
-}
-
-:root[data-theme='dark'] .option.finished .name,
-:root[data-theme='dark'] .option.finished .sub {
-  color: #958a84;
+  color: var(--text-faint);
 }
 
 .finished-pill {
-  background: var(--mud-100);
-  color: var(--mud-700);
+  background: var(--tone-neutral-bg);
+  color: var(--tone-neutral-text);
   font-size: 0.7rem;
-}
-
-:root[data-theme='dark'] .finished-pill {
-  background: var(--night-700);
-  color: var(--mud-300);
 }
 
 .flag {
@@ -479,11 +465,7 @@ hr {
     position: fixed;
     inset: 0;
     z-index: 30;
-    background: rgba(21, 13, 11, 0.45);
-  }
-
-  :root[data-theme='dark'] .backdrop {
-    background: rgba(0, 0, 0, 0.6);
+    background: var(--backdrop);
   }
 
   /* Full width, floating over the list (the page doesn't move). */

@@ -11,6 +11,8 @@ const props = defineProps<{
   startDate: string | null
   activePhaseId: number | null
   matchesById: Map<number, MatchRow>
+  /** False for a league without phases: no phase shading, the label shows only the K-factor. */
+  showPhases?: boolean
 }>()
 
 // The SVG is drawn at the chart's real pixel width, so text stays readable on phones instead of shrinking.
@@ -133,7 +135,7 @@ function aria(i: number) {
     <svg :viewBox="`0 0 ${W} ${H}`" :width="W" :height="H" aria-hidden="true">
       <template v-for="band in bands" :key="band.phaseId">
         <rect
-          v-if="band.active"
+          v-if="band.active && showPhases !== false"
           :x="band.from"
           :y="TOP"
           :width="Math.max(band.to - band.from, 0)"
@@ -148,7 +150,9 @@ function aria(i: number) {
           :y2="BOTTOM"
           class="divider"
         />
-        <text :x="band.from + 4" y="18" class="label">{{ band.name }} · K {{ band.kFactor }}</text>
+        <text :x="band.from + 4" y="18" class="label">
+          {{ showPhases === false ? '' : `${band.name} · ` }}K {{ band.kFactor }}
+        </text>
       </template>
 
       <template v-for="tick in scale.ticks" :key="tick">
@@ -219,32 +223,24 @@ svg {
 }
 
 .band {
-  fill: var(--martian-50);
-}
-
-:root[data-theme='dark'] .band {
-  fill: var(--night-700);
+  fill: var(--highlight-bg);
 }
 
 .grid {
-  stroke: var(--mud-100);
-}
-
-:root[data-theme='dark'] .grid {
-  stroke: var(--night-600);
+  stroke: var(--chart-grid);
 }
 
 .axis {
-  stroke: var(--mud-400);
+  stroke: var(--chart-axis);
 }
 
 .divider {
-  stroke: var(--mud-400);
+  stroke: var(--chart-axis);
   stroke-dasharray: 4 4;
 }
 
 .guide {
-  stroke: var(--mud-400);
+  stroke: var(--chart-axis);
 }
 
 .label {
@@ -293,19 +289,14 @@ svg {
   z-index: 2;
   transform: translate(-50%, calc(-100% - 16px));
   pointer-events: none;
-  background: var(--asphalt-500);
-  color: #ffffff;
+  background: var(--inverse-bg);
+  color: var(--inverse-text);
   border-radius: 8px;
   padding: 0.5rem 0.7rem;
   font-size: 0.8rem;
   line-height: 1.4;
   white-space: nowrap;
-  box-shadow: 0 6px 18px rgba(21, 13, 11, 0.3);
-}
-
-:root[data-theme='dark'] .tip {
-  background: var(--mud-50);
-  color: var(--asphalt-500);
+  box-shadow: var(--shadow-pop);
 }
 
 .tip.below {
@@ -333,11 +324,7 @@ svg {
 }
 
 .tip-value {
-  color: var(--martian-300);
+  color: var(--inverse-accent);
   font-weight: 600;
-}
-
-:root[data-theme='dark'] .tip-value {
-  color: var(--rust-700);
 }
 </style>

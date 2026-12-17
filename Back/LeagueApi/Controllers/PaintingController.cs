@@ -37,9 +37,13 @@ public class PaintingController(LeagueDbContext db, CurrentPlayer currentPlayer,
         if (!await db.LeagueMembers.AnyAsync(m => m.LeagueId == leagueId && m.PlayerId == me, ct))
             return Problem(detail: "You're not in this league.", statusCode: StatusCodes.Status403Forbidden);
 
-        var phase = await db.LeaguePhases.SingleOrDefaultAsync(p => p.Id == phaseId && p.LeagueId == leagueId, ct);
+        var phase = await db.LeaguePhases.Include(p => p.League).SingleOrDefaultAsync(p => p.Id == phaseId && p.LeagueId == leagueId, ct);
         if (phase is null) return NotFound();
+        if (!phase.League.UsesPhases) return Problem(detail: "This league has no painting.", statusCode: 409);
         if (phase.Status != PhaseStatus.Active) return Problem(detail: "Photos can only be uploaded for the active phase.", statusCode: 409);
+        // Closes on the deadline itself, not when LeagueSchedule next runs and marks the phase Finished.
+        if ((await LeagueSchedule.PhaseEndsAsync(db, leagueId, ct)).TryGetValue(phaseId, out var end) && DateTime.UtcNow > end)
+            return Problem(detail: "This phase has ended, so photos can't be uploaded any more.", statusCode: 409);
         if (await db.PhasePaintPoints.AnyAsync(p => p.PhaseId == phaseId && p.PlayerId == me, ct))
             return Problem(detail: "Paint points for this phase have already been awarded.", statusCode: 409);
 

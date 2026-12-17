@@ -1,4 +1,9 @@
-import { dispositionLabel, type ForceDisposition, type LeagueDetail } from '@/api/client'
+import {
+  dispositionLabel,
+  type ForceDisposition,
+  type LeagueDetail,
+  type RoundInfo,
+} from '@/api/client'
 // Small display helpers shared by the league pages.
 
 const dayFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
@@ -101,14 +106,17 @@ export function armyLine(
 
 /**
  * The second line under a league's name (league switcher, page subtitles):
- * "Phase 2 · 1000 pts · started Nov 18", "Starting soon", or a finished league's dates.
+ * "Phase 2 · 1000 pts · started Nov 18", "Round 3 of 8 · play by Dec 18 · 2000 pts" (no phases),
+ * "Starting soon", or a finished league's dates.
  */
 export function leagueSubLine(league: LeagueDetail): string {
   if (league.status === 'Finished')
     return dateRange(league.startDate, league.endDate ?? league.phases.at(-1)?.endDate ?? null)
   const phase = league.phases.find((p) => p.id === league.currentPhaseId)
+  const round = league.currentRound
+  if (phase && round && !league.usesPhases) return `${roundLine(round)} · ${phase.pointsLimit} pts`
   if (phase)
-    return `Phase ${phase.phaseNumber} · ${phase.pointsLimit} pts · started ${dayOnly(league.startDate)}`
+    return `${league.usesPhases ? `Phase ${phase.phaseNumber} · ` : ''}${phase.pointsLimit} pts · started ${dayOnly(league.startDate)}`
   return league.status === 'Draft' ? 'Starting soon' : `Started ${dayOnly(league.startDate)}`
 }
 
@@ -123,6 +131,11 @@ const deadlineTime = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute:
 export function deadline(iso: string): string {
   const date = new Date(iso)
   return `${deadlineDay.format(date)} · ${deadlineTime.format(date)}`
+}
+
+/** "Round 3 of 8 · play by Dec 18" */
+export function roundLine(r: RoundInfo): string {
+  return `Round ${r.roundNumber} of ${r.roundCount}${r.playBy ? ` · play by ${shortDate(r.playBy)}` : ''}`
 }
 
 /** "5 days left", "1 day left", "3 hours left", "Less than an hour left" or "Past the deadline" */

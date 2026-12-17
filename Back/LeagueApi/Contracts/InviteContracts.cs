@@ -81,7 +81,7 @@ public record InviteCandidate(int PlayerId, string DisplayName, string SharedLea
 /// <summary>What the invite pages show about the league.</summary>
 public record InviteLeagueInfo(
     int Id, string Name, string GameSystem, LeagueStatus Status, int PlayerCount, DateOnly? StartDate,
-    int? CurrentPhaseNumber, int PhaseCount, int? PointsLimit, double StartingElo);
+    int? CurrentPhaseNumber, int PhaseCount, int? PointsLimit, double StartingElo, bool UsesPhases);
 
 /// <summary>The signed-in player, when the invite page is opened by someone who already has an account.</summary>
 public record InviteSignedInAs(string DisplayName, string Email, List<string> OtherLeagues);

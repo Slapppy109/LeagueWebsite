@@ -62,7 +62,7 @@ const startedLine = computed(() => {
   const l = league.value
   if (!l) return ''
   if (l.status === 'Draft' || !l.startDate) return 'Starting soon'
-  return l.currentPhaseNumber
+  return l.currentPhaseNumber && l.usesPhases
     ? `${dayOnly(l.startDate)} · Phase ${l.currentPhaseNumber}`
     : dayOnly(l.startDate)
 })
@@ -735,13 +735,8 @@ watch(preview, (p) => {
   width: 2.75rem;
   height: 2.75rem;
   border-radius: 999px;
-  background: var(--martian-100);
-  color: var(--martian-800);
-}
-
-:root[data-theme='dark'] .round-icon {
-  background: var(--martian-900);
-  color: var(--martian-200);
+  background: var(--tone-attention-bg);
+  color: var(--tone-attention-text);
 }
 
 .kicker {
@@ -749,11 +744,7 @@ watch(preview, (p) => {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--primary);
-}
-
-:root[data-theme='dark'] .kicker {
-  color: var(--primary-accent);
+  color: var(--text-accent);
 }
 
 .small {
@@ -768,7 +759,7 @@ watch(preview, (p) => {
 
 h1 {
   margin: 0 0 0.4rem;
-  font-size: 2rem;
+  font-size: 2.4rem;
   line-height: 1.2;
 }
 
@@ -912,15 +903,10 @@ h2 {
   width: 2.5rem;
   height: 2.5rem;
   border-radius: 999px;
-  background: var(--martian-100);
-  color: var(--martian-800);
+  background: var(--tone-attention-bg);
+  color: var(--tone-attention-text);
   font-weight: 700;
   font-size: 0.875rem;
-}
-
-:root[data-theme='dark'] .initials {
-  background: var(--martian-900);
-  color: var(--martian-200);
 }
 
 .who-name {
@@ -936,7 +922,7 @@ h2 {
 
 .problem h1 {
   margin: 0.75rem 0 0.4rem;
-  font-size: 1.6rem;
+  font-size: 1.9rem;
   line-height: 1.25;
 }
 
@@ -969,7 +955,7 @@ h2 {
   }
 
   h1 {
-    font-size: 1.5rem;
+    font-size: var(--page-title-size-phone);
   }
 
   .problem {
@@ -978,7 +964,7 @@ h2 {
   }
 
   .problem h1 {
-    font-size: 1.4rem;
+    font-size: 1.65rem;
   }
 }
 </style>

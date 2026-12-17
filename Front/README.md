@@ -7,7 +7,8 @@ http://localhost:5008 (start it first: `cd Back\LeagueApi` then `dotnet run --la
 
 | URL | What |
 |---|---|
-| `/` | My leagues: a banner for each league invite sent to you (Join league / Decline), your active leagues as cards, finished ones in a collapsed Archived list (`GET /api/me/leagues`, `GET /api/me/invites`) |
+| `/` | your own Player page in your most recently started league; My leagues if you're not in one yet (signed out: sign in first, then back here) |
+| `/leagues` | My leagues: a banner for each league invite sent to you (Join league / Decline), your active leagues as cards, finished ones in a collapsed Archived list; site admins also get "Leagues you manage" (`GET /api/me/leagues`, `GET /api/me/invites`) |
 | `/players` | the header's Players link: opens your most recently started active league |
 | `/leagues/:leagueId/players` | Players: everyone in the league ranked by league points, with a league switcher in the corner (active leagues first, finished ones greyed); a finished league shows its final standings |
 | `/matches` | the header's Matches link: opens the same league as Players |
@@ -16,9 +17,11 @@ http://localhost:5008 (start it first: `cd Back\LeagueApi` then `dotnet run --la
 | `/login` | sign in. No way to register here: accounts are invite-only. Shows "You've signed out" after Sign out, and "Sign in to see that page" when a signed-out visitor opened another page (they go back to it after) |
 | `/register?code=…` | the page an invite link opens: create an account, or sign in and join (`?mode=signin`), or join with one click if signed in; says why a link no longer works |
 | `/invites` | managers: send a link or invite someone who already has an account, and manage invites (players see a no-access message) |
+| `/admin` | site admins only: create and delete leagues, manage accounts (site admin, league roles, password reset links, delete). **Create league** asks for a start date, round length and phases (each a summary, "500 points · 4 rounds / Win 3 · Draw 2 · Loss 1 · Paint 3 · Elo K 5", opened one at a time to edit), or a number of rounds and one set of scoring with **Use phases** off, and shows the projected end (11:59 PM on the last round's last day, in your time zone) |
+| `/reset-password` | where a password reset link from the Admin page lands (works signed out) |
 
-The header on every page: **My leagues · Players · Matches · Invites**, the theme switch, the notification bell (checks every
-minute) and your name.
+The header on every page: **My leagues · Players · Matches · Invites** (plus **Admin** for site admins), the theme switch,
+the notification bell (checks every minute) and your name. The brand goes to `/`, your own Player page.
 
 ## Where things are
 
@@ -28,10 +31,15 @@ minute) and your name.
 - `src/stores/league.ts`: the selected league, shared across the site. Opening any league page selects it; the header's Players / Matches links, the league switchers and the Invites page start from it (saved per player in this browser)
 - `src/components/NotificationBell.vue`: bell, red dot and drop-down
 - `src/components/LeagueSelector.vue`: the league switcher on the Players and Matches pages
+- `src/components/PhaseSteps.vue`: the phase marker (500 / 1000 / 1500 / 2000)
+- `src/components/PageSkeleton.vue`: loading placeholders in the shape of each main page
 - `src/views/MatchesView.vue` and `src/components/matches/MatchItem.vue`: the Matches page and one game in it
 - `src/views/PlayerView.vue`: loads the Player page data and shows the tabs
 - `src/components/player/`: the card, Elo chart and the four tabs
-- `src/assets/palette.css`: colours (light and dark); `src/assets/league.css`: shared cards, pills, buttons, tables
+- `DESIGN.md`: the design direction (type, colour tokens, pills, dark mode, content states); read it before UI work
+- `scripts/check-contrast.mjs`: checks every colour token pair in both themes (`node scripts/check-contrast.mjs`)
+- `src/assets/palette.css`: colours (light and dark); `src/assets/league.css`: shared cards, pills, buttons, tables, display font
+- `src/assets/fonts/`: Barlow Condensed (display font, self-hosted, SIL OFL)
 - `src/utils/format.ts`: dates, Elo and +/− formatting
 
 Edit, submit and upload buttons only show on your own page (the API's `isMe`, `canEdit`, `canSubmit`, `canUpload`),

@@ -35,7 +35,7 @@ public class LeagueInvites(LeagueDbContext db)
         var current = phases.FirstOrDefault(p => p.Status == PhaseStatus.Active);
         var players = await db.LeagueMembers.CountAsync(m => m.LeagueId == leagueId, ct);
         return new InviteLeagueInfo(league.Id, league.Name, league.GameSystem, league.Status, players, league.StartDate,
-            current?.PhaseNumber, phases.Count, current?.PointsLimit, league.StartingElo);
+            current?.PhaseNumber, phases.Count, current?.PointsLimit, league.StartingElo, league.UsesPhases);
     }
 
     /// <summary>"Marcus Vale" and "league manager" / "site admin" for the person who sent the invite.</summary>

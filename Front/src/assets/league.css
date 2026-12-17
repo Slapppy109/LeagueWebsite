@@ -1,5 +1,35 @@
 /* Shared building blocks for the league pages (cards, pills, buttons, tables). Colours come from palette.css. */
 
+/* ---- Display type ----
+ * Barlow Condensed (SIL Open Font License, see fonts/BarlowCondensed-OFL.txt), self-hosted: latin, 600 and 700.
+ * Used for headings, stat numbers, ranks and the brand; everything else stays in the body font. */
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./fonts/barlow-condensed-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./fonts/barlow-condensed-latin-700-normal.woff2') format('woff2');
+}
+
+h1,
+h2,
+.display,
+.stat .value,
+.rank-num,
+.brand {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -19,7 +49,8 @@
 
 .card-head h2 {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1.25rem; /* display font, which runs narrow */
+  line-height: 1.2;
 }
 
 .card-note {
@@ -27,7 +58,13 @@
   color: var(--text-muted);
 }
 
-/* ---- Pills ---- */
+/* ---- Pills ----
+ * One set of tones (palette.css --tone-*) for statuses and game results. The two class families are kept as
+ * names because both read well in the markup; they share colours, and dark mode comes from the tokens.
+ *   good       .pill-win  .result-win       win, accepted, unlocked
+ *   bad        .pill-loss .result-loss      loss, disputed
+ *   neutral    .pill-draw .result-draw      draw, expired, no-show
+ *   attention  .pill-warn .result-default   win by default, awaiting confirmation, manager */
 .pill {
   display: inline-block;
   border-radius: 999px;
@@ -37,87 +74,28 @@
   white-space: nowrap;
 }
 
-.pill-win {
-  background: var(--sea-100);
-  color: var(--sea-700);
-}
-
-.pill-loss {
-  background: var(--rust-100);
-  color: var(--rust-700);
-}
-
-.pill-draw {
-  background: var(--mud-100);
-  color: var(--mud-700);
-}
-
-.pill-warn {
-  background: var(--martian-100);
-  color: var(--martian-800);
-}
-
-:root[data-theme='dark'] .pill-win {
-  background: var(--sea-800);
-  color: var(--sea-100);
-}
-
-:root[data-theme='dark'] .pill-loss {
-  background: var(--rust-900);
-  color: var(--rust-200);
-}
-
-:root[data-theme='dark'] .pill-draw {
-  background: var(--night-700);
-  color: var(--mud-300);
-}
-
-:root[data-theme='dark'] .pill-warn {
-  background: var(--martian-900);
-  color: var(--martian-200);
-}
-
-/* ---- Game results ----
- * Same tinted pills as the canvas mockups: win sea blue, loss rust, draw grey, win by default martian orange.
- * (The pill-win / pill-loss colours above are for statuses such as Unlocked or Accepted.) */
+.pill-win,
 .result-win {
-  background: var(--sea-100);
-  color: var(--sea-700);
+  background: var(--tone-good-bg);
+  color: var(--tone-good-text);
 }
 
+.pill-loss,
 .result-loss {
-  background: var(--rust-100);
-  color: var(--rust-700);
+  background: var(--tone-bad-bg);
+  color: var(--tone-bad-text);
 }
 
+.pill-draw,
 .result-draw {
-  background: var(--mud-100);
-  color: var(--mud-700);
+  background: var(--tone-neutral-bg);
+  color: var(--tone-neutral-text);
 }
 
+.pill-warn,
 .result-default {
-  background: var(--martian-100);
-  color: var(--martian-800);
-}
-
-:root[data-theme='dark'] .result-win {
-  background: var(--sea-800);
-  color: var(--sea-100);
-}
-
-:root[data-theme='dark'] .result-loss {
-  background: var(--rust-900);
-  color: var(--rust-200);
-}
-
-:root[data-theme='dark'] .result-draw {
-  background: var(--night-700);
-  color: var(--mud-200);
-}
-
-:root[data-theme='dark'] .result-default {
-  background: var(--martian-900);
-  color: var(--martian-200);
+  background: var(--tone-attention-bg);
+  color: var(--tone-attention-text);
 }
 
 /* ---- Tap targets ----
@@ -228,19 +206,11 @@
 }
 
 .up {
-  color: var(--sea-700);
+  color: var(--trend-up);
 }
 
 .down {
-  color: var(--rust-700);
-}
-
-:root[data-theme='dark'] .up {
-  color: var(--sea-300);
-}
-
-:root[data-theme='dark'] .down {
-  color: var(--rust-300);
+  color: var(--trend-down);
 }
 
 /* ---- Forms on league pages ---- */

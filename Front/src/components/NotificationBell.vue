@@ -5,6 +5,7 @@ import { ApiError, type NotificationItem } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { dateTime, relativeDay } from '@/utils/format'
+import PageSkeleton from '@/components/PageSkeleton.vue'
 
 // Bell in the header: red dot while anything needs attention, drop-down list on click.
 const store = useNotificationsStore()
@@ -182,7 +183,7 @@ function markRead(item: NotificationItem) {
       <div v-if="notice" class="notice" role="status">{{ notice }}</div>
       <div v-if="failure" class="failure" role="alert">{{ failure }}</div>
 
-      <p v-if="!store.loaded" class="empty">Loading…</p>
+      <PageSkeleton v-if="!store.loaded" layout="rows" :count="2" class="bell-loading" />
       <p v-else-if="store.error && !store.hasAny" class="empty">{{ store.error }}</p>
       <p v-else-if="!store.hasAny" class="empty">You're all caught up.</p>
 
@@ -315,7 +316,7 @@ function markRead(item: NotificationItem) {
   height: 2.5rem;
   padding: 0;
   border-radius: 999px;
-  border: 1px solid var(--night-500);
+  border: 1px solid var(--header-control-border);
   background: transparent;
   color: var(--header-text);
   cursor: pointer;
@@ -323,7 +324,7 @@ function markRead(item: NotificationItem) {
 
 .bell-button:hover,
 .bell-button.open {
-  background: var(--night-700);
+  background: var(--header-control-active-bg);
   border-color: var(--accent);
 }
 
@@ -344,7 +345,7 @@ function markRead(item: NotificationItem) {
   width: 0.625rem;
   height: 0.625rem;
   border-radius: 50%;
-  background: #e5484d;
+  background: var(--alert-dot);
   box-shadow: 0 0 0 2px var(--header-bg);
 }
 
@@ -359,7 +360,7 @@ function markRead(item: NotificationItem) {
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(21, 13, 11, 0.3);
+  box-shadow: var(--shadow-pop);
   font-size: 0.875rem;
   line-height: 1.45;
   text-align: left;
@@ -376,7 +377,7 @@ function markRead(item: NotificationItem) {
 
 .panel-head h2 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.15rem;
 }
 
 .summary,
@@ -415,6 +416,12 @@ function markRead(item: NotificationItem) {
   border-top: 1px solid var(--border);
   color: var(--text-muted);
   text-align: center;
+}
+
+/* Placeholder rows while the list loads, inset like the real items */
+.bell-loading {
+  padding: 0.25rem 1rem;
+  border-top: 1px solid var(--border);
 }
 
 .list {

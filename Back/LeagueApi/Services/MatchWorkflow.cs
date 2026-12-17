@@ -122,7 +122,10 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
         return StepResult.Success;
     }
 
-    /// <summary>Confirms a submitted result. callerId null = the automatic 48-hour no-show confirmation.</summary>
+    /// <summary>
+    /// Confirms a submitted result. callerId null = confirmed automatically: a no-show after 48 hours, or a result
+    /// that was waiting on a player whose account was deleted (AdminController.DeletePlayer).
+    /// </summary>
     public async Task<StepResult> ConfirmAsync(int matchId, int? callerId, CancellationToken ct)
     {
         var match = await db.Matches.SingleOrDefaultAsync(m => m.Id == matchId, ct);
@@ -178,9 +181,11 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
                 PhaseId = match.PhaseId,
                 MatchId = match.Id,
                 Type = "MatchConfirmed",
-                Message = confirmer is null
-                    ? "Your no-show report was confirmed automatically after 48 hours."
-                    : $"{confirmer} confirmed your result.",
+                Message = confirmer is not null
+                    ? $"{confirmer} confirmed your result."
+                    : match.ResultType == MatchResultType.NoShow && match.SubmittedAt <= now - NoShowAutoConfirmAfter
+                        ? "Your no-show report was confirmed automatically after 48 hours."
+                        : "Your result was confirmed automatically: your opponent's account was deleted.",
                 CreatedAt = now
             });
         }

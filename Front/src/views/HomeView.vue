@@ -11,6 +11,7 @@ import {
   type MyLeagues,
   type MyManagedLeague,
 } from '@/api/client'
+import PhaseSteps from '@/components/PhaseSteps.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import {
@@ -22,8 +23,10 @@ import {
   eloChange,
   recordLabel,
   recordText,
+  roundLine,
   shortDate,
 } from '@/utils/format'
+import PageSkeleton from '@/components/PageSkeleton.vue'
 
 // Home page: the leagues you play in or manage. Active ones as cards, finished ones in a collapsed "Archived" list.
 const notifications = useNotificationsStore()
@@ -82,7 +85,8 @@ let declineReturn: HTMLElement | null = null
 function inviteLine(i: InviteForMe) {
   const l = i.league
   const parts = [l.gameSystem, `${l.playerCount} ${l.playerCount === 1 ? 'player' : 'players'}`]
-  if (l.currentPhaseNumber)
+  if (l.currentPhaseNumber && !l.usesPhases) parts.push(`${l.pointsLimit} pts`)
+  else if (l.currentPhaseNumber)
     parts.push(`Phase ${l.currentPhaseNumber} of ${l.phaseCount}, ${l.pointsLimit} pts`)
   else if (l.status === 'Draft') parts.push('starting soon')
   const others = active.value.map((a) => a.name)
@@ -168,10 +172,18 @@ const record = (r: MyActiveLeague['record']) => recordText(r)
 const archivedDraws = computed(() => anyDraws(archived.value.map((a) => a.record)))
 
 function phaseLine(
-  l: Pick<MyActiveLeague, 'phaseNumber' | 'phaseCount' | 'pointsLimit' | 'status' | 'startDate'>,
+  l: Pick<
+    MyActiveLeague,
+    'phaseNumber' | 'phaseCount' | 'pointsLimit' | 'status' | 'startDate' | 'usesPhases'
+  > & { currentRound?: MyActiveLeague['currentRound'] },
 ) {
   const parts: string[] = []
-  if (l.phaseNumber) parts.push(`Phase ${l.phaseNumber} of ${l.phaseCount} · ${l.pointsLimit} pts`)
+  // A league without phases has one, which isn't shown: the round and its points limit.
+  if (l.phaseNumber && !l.usesPhases && l.currentRound)
+    parts.push(`${roundLine(l.currentRound)} · ${l.pointsLimit} pts`)
+  else if (l.phaseNumber && !l.usesPhases) parts.push(`${l.pointsLimit} pts`)
+  else if (l.phaseNumber)
+    parts.push(`Phase ${l.phaseNumber} of ${l.phaseCount} · ${l.pointsLimit} pts`)
   else parts.push(l.status === 'Draft' ? 'Not started yet' : 'Between phases')
   if (l.startDate) parts.push(`Started ${dayOnly(l.startDate)}`)
   return parts.join(' · ')
@@ -192,7 +204,7 @@ const playerLink = (leagueId: number, playerId: number, tab?: string, hash?: str
       <p class="muted lead">Leagues you play in or manage.</p>
     </div>
 
-    <p v-if="loading" class="muted">Loading…</p>
+    <PageSkeleton v-if="loading" layout="leagues" />
     <div v-else-if="error" class="error-banner" role="alert">{{ error }}</div>
 
     <template v-else-if="leagues">
@@ -251,6 +263,12 @@ const playerLink = (leagueId: number, playerId: number, tab?: string, hash?: str
                   }}</RouterLink>
                 </h3>
                 <p class="muted">{{ phaseLine(l) }}</p>
+                <PhaseSteps
+                  v-if="l.phaseCount && l.usesPhases"
+                  class="card-phase"
+                  :count="l.phaseCount"
+                  :current="l.phaseNumber"
+                />
               </div>
               <div class="pills">
                 <span class="pill pill-win">{{
@@ -279,7 +297,9 @@ const playerLink = (leagueId: number, playerId: number, tab?: string, hash?: str
               <div class="stat">
                 <dt>Elo</dt>
                 <dd class="value">{{ elo(l.elo) }}</dd>
-                <dd class="sub">{{ eloChange(l.eloChangeThisPhase) }} this phase</dd>
+                <dd class="sub">
+                  {{ eloChange(l.eloChangeThisPhase) }} {{ l.usesPhases ? 'this phase' : 'so far' }}
+                </dd>
               </div>
             </dl>
 
@@ -550,7 +570,7 @@ const playerLink = (leagueId: number, playerId: number, tab?: string, hash?: str
 
 h1 {
   margin: 0;
-  font-size: 1.9rem;
+  font-size: var(--page-title-size);
   line-height: 1.2;
 }
 
@@ -579,11 +599,7 @@ h1 {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--primary);
-}
-
-:root[data-theme='dark'] .kicker {
-  color: var(--primary-accent);
+  color: var(--text-accent);
 }
 
 .invite-banner h2 {
@@ -637,7 +653,7 @@ h1 {
 
 .section-head h2 {
   margin: 0;
-  font-size: 1.2rem;
+  font-size: 1.35rem; /* display font (league.css), which runs narrow */
 }
 
 .cards {
@@ -725,7 +741,7 @@ h3 a:hover {
 }
 
 .value {
-  font-size: 1.4rem;
+  font-size: 1.65rem;
   font-weight: 700;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
@@ -744,12 +760,8 @@ h3 a:hover {
   gap: 0.5rem 0.75rem;
   padding: 0.6rem 0.75rem;
   border-radius: 8px;
-  background: var(--martian-50);
+  background: var(--highlight-bg);
   font-size: 0.9rem;
-}
-
-:root[data-theme='dark'] .next {
-  background: var(--night-700);
 }
 
 .enter-result {
@@ -768,7 +780,7 @@ h3 a:hover {
   gap: 0.4rem;
   font-weight: 600;
   font-size: 0.85rem;
-  color: var(--martian-800);
+  color: var(--text-attention);
   text-decoration: none;
 }
 
@@ -776,15 +788,11 @@ h3 a:hover {
   text-decoration: underline;
 }
 
-:root[data-theme='dark'] .to-do {
-  color: var(--martian-200);
-}
-
 .dot {
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 50%;
-  background: #e5484d;
+  background: var(--alert-dot);
 }
 
 .links {
@@ -864,8 +872,13 @@ h3 a:hover {
   min-width: 0;
 }
 
+.card-phase {
+  max-width: 10rem;
+  margin-top: 0.45rem;
+}
+
 .archived-title {
-  font-size: 1.2rem;
+  font-size: 1.35rem; /* same as the other section headings */
   font-weight: 700;
 }
 
@@ -875,8 +888,10 @@ h3 a:hover {
 }
 
 .archived-sub {
+  font-family: var(--font-body); /* the h2 around it uses the display font */
   font-size: 0.8rem;
   font-weight: 400; /* not the button's bold */
+  letter-spacing: normal;
   color: var(--text-muted);
 }
 
@@ -956,7 +971,7 @@ h3 a:hover {
 
 @media (max-width: 720px) {
   h1 {
-    font-size: 1.5rem;
+    font-size: var(--page-title-size-phone);
   }
 
   .my-leagues {
@@ -988,49 +1003,28 @@ h3 a:hover {
 
   /* As in the phone mockup: rank in a dark tile, points in a tinted one, like the player card. */
   .stat:nth-child(1) {
-    background: var(--asphalt-500);
+    background: var(--stat-rank-bg);
   }
 
   .stat:nth-child(1) dt {
-    color: var(--mud-200);
+    color: var(--stat-rank-label);
   }
 
   .stat:nth-child(1) dd {
-    color: #ffffff;
-  }
-
-  :root[data-theme='dark'] .stat:nth-child(1) {
-    background: var(--mud-100);
-  }
-
-  :root[data-theme='dark'] .stat:nth-child(1) dt {
-    color: var(--mud-700);
-  }
-
-  :root[data-theme='dark'] .stat:nth-child(1) dd {
-    color: var(--asphalt-500);
+    color: var(--stat-rank-value);
   }
 
   .stat:nth-child(2) {
-    background: var(--martian-100);
+    background: var(--stat-points-bg);
   }
 
   .stat:nth-child(2) dt,
   .stat:nth-child(2) dd {
-    color: var(--martian-800);
-  }
-
-  :root[data-theme='dark'] .stat:nth-child(2) {
-    background: var(--martian-900);
-  }
-
-  :root[data-theme='dark'] .stat:nth-child(2) dt,
-  :root[data-theme='dark'] .stat:nth-child(2) dd {
-    color: var(--martian-200);
+    color: var(--stat-points-text);
   }
 
   .value {
-    font-size: 1.15rem;
+    font-size: 1.35rem;
   }
 
   .sub,
@@ -1047,7 +1041,7 @@ h3 a:hover {
   }
 
   .archived-title {
-    font-size: 1.05rem;
+    font-size: 1.2rem;
   }
 
   .desktop-table {

@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import * as api from '@/api/client'
 import { dateRange, dayOnly, initials, relativeDay, shortDate } from '@/utils/format'
+import PageSkeleton from '@/components/PageSkeleton.vue'
 
 // Site admins only (the router sends everyone else home; the API checks again).
 // Leagues: create and delete. Players: invite someone to the site (no league), and per player: site admin,
@@ -56,7 +57,9 @@ const leagueSummary = computed(() => {
 function leagueDates(l: api.AdminLeague) {
   if (l.status === 'Finished') return dateRange(l.startDate, l.endDate)
   if (!l.startDate) return 'No start date'
-  return `${l.status === 'Draft' ? 'Starts' : 'Started'} ${dayOnly(l.startDate)}`
+  const start = `${l.status === 'Draft' ? 'Starts' : 'Started'} ${dayOnly(l.startDate)}`
+  // Leagues made with the Create league form know their end (the last round's last day).
+  return l.endDate ? `${start} · ends ${dayOnly(l.endDate)}` : start
 }
 const managersText = (l: api.AdminLeague) =>
   l.managers.length ? l.managers.join(', ') : 'No manager'
@@ -131,33 +134,134 @@ const league = computed(() => {
     : null
 })
 
-// Create a league
-const GAME_SYSTEMS = ['Warhammer 40,000', 'Kill Team', 'Age of Sigmar']
+// Create a league (canvas: Admin boards). Phases read as summaries; one opens at a time to edit.
+// Each round runs roundLengthDays and must be played by 11:59 PM on its last day, in the admin's time zone: the API
+// draws every round from the start date and stores the deadlines in UTC.
+const GAME_SYSTEMS = ['Warhammer 40,000']
+const POINT_LIMITS = [500, 750, 1000, 1250, 1500, 1750, 2000, 2500, 3000]
+type PhaseForm = api.CreatePhaseRequest
+const phaseOf = (pointsLimit: number, eloKFactor: number, winPoints = 3): PhaseForm => ({
+  pointsLimit,
+  rounds: 4,
+  winPoints,
+  drawPoints: 2,
+  lossPoints: 1,
+  maxPaintPoints: 3,
+  eloKFactor,
+})
+// The usual growth league: 500 / 1000 / 1500 / 2000 points, the last phase's win worth 5, K 5 / 10 / 10 / 20.
+const growthPhases = () => [
+  phaseOf(500, 5),
+  phaseOf(1000, 10),
+  phaseOf(1500, 10),
+  phaseOf(2000, 20, 5),
+]
+// A league without phases has one set of scoring (and a standard 2000-point limit for rosters), and no painting.
+const NO_PHASE_POINTS = 2000
 const blankForm = () => ({
   name: '',
   gameSystem: GAME_SYSTEMS[0]!,
   startDate: '',
   startingElo: 1500,
   managerId: '',
-  phases: [500, 1000, 1500],
+  usesPhases: true,
+  roundLengthDays: 7,
+  roundCount: 8,
+  phases: growthPhases(),
+  scoring: phaseOf(NO_PHASE_POINTS, 10),
 })
 const form = ref(blankForm())
 const formErrors = ref<Record<string, string[]>>({})
+const triedCreate = ref(false)
+const openPhase = ref<number | null>(null)
 function openCreate() {
   form.value = blankForm()
   formErrors.value = {}
+  triedCreate.value = false
+  openPhase.value = null
   void open({ kind: 'create' })
 }
-// A name error goes away as soon as they change the name.
-function clearNameError() {
+// A field's error goes away as soon as they change it.
+function clearError(key: string) {
+  formErrors.value = Object.fromEntries(Object.entries(formErrors.value).filter(([k]) => k !== key))
+}
+// Scoring errors go away as soon as they change anything in the phases or scoring.
+function clearPhaseErrors() {
   formErrors.value = Object.fromEntries(
-    Object.entries(formErrors.value).filter(([k]) => k !== 'name'),
+    Object.entries(formErrors.value).filter(([k]) => !k.startsWith('phases')),
   )
 }
-function addPhase() {
-  const last = form.value.phases[form.value.phases.length - 1] ?? 0
-  form.value.phases.push(last + 500)
+function togglePhase(i: number) {
+  openPhase.value = openPhase.value === i ? null : i
 }
+function addPhase() {
+  clearPhaseErrors()
+  const phases = form.value.phases
+  const last = phases[phases.length - 1] ?? phaseOf(500, 10)
+  phases.push({ ...last, pointsLimit: Math.min(3000, last.pointsLimit + 500) })
+  openPhase.value = phases.length - 1
+}
+function removeLastPhase() {
+  clearPhaseErrors()
+  if (form.value.phases.length > 1) form.value.phases.pop()
+  openPhase.value = null
+}
+const phaseHeadline = (p: PhaseForm) =>
+  `${p.pointsLimit} points · ${plural(p.rounds || 0, 'round', 'rounds')}`
+const phaseScoring = (p: PhaseForm) =>
+  `Win ${p.winPoints} · Draw ${p.drawPoints} · Loss ${p.lossPoints} · Paint ${p.maxPaintPoints} · Elo K ${p.eloKFactor}`
+
+// Projected end: the last round's last day at 11:59 PM, in this browser's time zone. Counted in calendar days, so a
+// clock change during the league doesn't move it.
+const totalRounds = computed(() =>
+  form.value.usesPhases
+    ? form.value.phases.reduce((t, p) => t + (Number(p.rounds) || 0), 0)
+    : Number(form.value.roundCount) || 0,
+)
+const totalDays = computed(() => totalRounds.value * (Number(form.value.roundLengthDays) || 0))
+const projectedEnd = computed(() => {
+  const [y, m, d] = form.value.startDate.split('-').map(Number)
+  if (!y || !m || !d || totalDays.value <= 0) return null
+  return new Date(y, m - 1, d + totalDays.value - 1, 23, 59)
+})
+const projectedEndText = computed(() => {
+  if (!form.value.startDate) return 'Pick a start date'
+  const end = projectedEnd.value
+  if (!end) return 'Set the round length'
+  const day = end.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+  const time = end.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  })
+  return `${day}, ${time}`
+})
+const startError = computed(
+  () =>
+    formErrors.value.startDate?.[0] ??
+    (triedCreate.value && !form.value.startDate ? 'Pick a start date.' : ''),
+)
+// Scoring errors from the API ("phases[1].WinPoints") as "Phase 2: …".
+const phaseErrors = computed(() =>
+  Object.entries(formErrors.value)
+    .filter(([k]) => k.startsWith('phases'))
+    .flatMap(([k, messages]) => {
+      const n = /^phases\[(\d+)\]/.exec(k)?.[1]
+      const prefix = n !== undefined && form.value.usesPhases ? `Phase ${Number(n) + 1}: ` : ''
+      return messages.map((m) => prefix + m)
+    }),
+)
+const otherErrors = computed(() =>
+  ['roundLengthDays', 'timeZone', 'gameSystem', 'startingElo', 'managerPlayerId', ''].flatMap(
+    (k) => formErrors.value[k] ?? [],
+  ),
+)
+
 const managerChoices = computed(() =>
   players.value.map((p) => ({
     value: String(p.id),
@@ -167,19 +271,47 @@ const managerChoices = computed(() =>
 async function submitCreate() {
   formErrors.value = {}
   dialogError.value = ''
-  if (!form.value.name.trim()) {
-    formErrors.value = { name: ['Give the league a name.'] }
+  triedCreate.value = true
+  const f = form.value
+  const errors: Record<string, string[]> = {}
+  if (!f.name.trim()) errors.name = ['Give the league a name.']
+  if (!f.startDate) errors.startDate = ['Pick a start date.']
+  if (Object.keys(errors).length) {
+    formErrors.value = errors
     return
   }
+  const num = (v: unknown, fallback: number) =>
+    v === '' || v === null || Number.isNaN(Number(v)) ? fallback : Number(v)
+  const phases = f.usesPhases
+    ? f.phases
+    : [
+        {
+          ...f.scoring,
+          pointsLimit: NO_PHASE_POINTS,
+          rounds: num(f.roundCount, 0),
+          maxPaintPoints: 0,
+        },
+      ]
   busy.value = true
   try {
     const created = await api.createLeague({
-      name: form.value.name.trim(),
-      gameSystem: form.value.gameSystem,
-      startDate: form.value.startDate || null,
-      startingElo: Number(form.value.startingElo) || 1500,
-      managerPlayerId: form.value.managerId ? Number(form.value.managerId) : null,
-      phasePoints: form.value.phases.map((p) => Number(p)),
+      name: f.name.trim(),
+      gameSystem: f.gameSystem,
+      startDate: f.startDate,
+      startingElo: num(f.startingElo, 1500),
+      managerPlayerId: f.managerId ? Number(f.managerId) : null,
+      usesPhases: f.usesPhases,
+      roundLengthDays: num(f.roundLengthDays, 0),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      phases: phases.map((p) => ({
+        pointsLimit: num(p.pointsLimit, 0),
+        rounds: num(p.rounds, 0),
+        winPoints: num(p.winPoints, -1),
+        drawPoints: num(p.drawPoints, -1),
+        lossPoints: num(p.lossPoints, -1),
+        maxPaintPoints: num(p.maxPaintPoints, -1),
+        eloKFactor: num(p.eloKFactor, 0),
+      })),
     })
     busy.value = false
     await refreshLeagues()
@@ -373,7 +505,7 @@ async function copyLink() {
       <p class="muted lead">Only site admins see this page. Deleting can't be undone.</p>
     </div>
 
-    <p v-if="loading" class="muted">Loading…</p>
+    <PageSkeleton v-if="loading" layout="admin" />
     <div v-else-if="loadError" class="error-banner" role="alert">{{ loadError }}</div>
 
     <template v-else>
@@ -577,15 +709,14 @@ async function copyLink() {
         aria-modal="true"
         aria-labelledby="create-title"
       >
-        <h2 id="create-title">Create a league</h2>
-        <p class="muted dialog-text">It starts as Starting soon. Players join through invites.</p>
-        <form class="stack" novalidate @submit.prevent="submitCreate">
+        <h2 id="create-title" class="create-title">Create a league</h2>
+        <form class="stack create-form" novalidate @submit.prevent="submitCreate">
           <div class="form-field">
             <label for="league-name">League name</label>
             <input
               id="league-name"
               v-model="form.name"
-              @input="clearNameError"
+              @input="clearError('name')"
               data-autofocus
               type="text"
               maxlength="80"
@@ -597,18 +728,27 @@ async function copyLink() {
               {{ formErrors.name[0] }}
             </p>
           </div>
+          <div class="form-field">
+            <label for="league-system">Game system</label>
+            <select id="league-system" v-model="form.gameSystem">
+              <option v-for="g in GAME_SYSTEMS" :key="g">{{ g }}</option>
+            </select>
+          </div>
           <div class="field-row">
             <div class="form-field grow">
-              <label for="league-system">Game system</label>
-              <select id="league-system" v-model="form.gameSystem">
-                <option v-for="g in GAME_SYSTEMS" :key="g">{{ g }}</option>
-              </select>
-            </div>
-            <div class="form-field">
               <label for="league-start">Start date</label>
-              <input id="league-start" v-model="form.startDate" type="date" />
+              <input
+                id="league-start"
+                v-model="form.startDate"
+                @input="clearError('startDate')"
+                type="date"
+                required
+                :aria-invalid="!!startError"
+                aria-describedby="league-start-error"
+              />
+              <p v-if="startError" id="league-start-error" class="form-error">{{ startError }}</p>
             </div>
-            <div class="form-field elo">
+            <div class="form-field grow">
               <label for="league-elo">Starting Elo</label>
               <input
                 id="league-elo"
@@ -621,61 +761,275 @@ async function copyLink() {
           </div>
           <div class="form-field">
             <label for="league-manager">League manager</label>
-            <select
-              id="league-manager"
-              v-model="form.managerId"
-              aria-describedby="league-manager-hint"
-            >
+            <select id="league-manager" v-model="form.managerId">
               <option value="">No one yet</option>
               <option v-for="m in managerChoices" :key="m.value" :value="m.value">
                 {{ m.label }}
               </option>
             </select>
-            <p id="league-manager-hint" class="hint">
-              They join the league as a player and can send invites for it. You manage every league
-              anyway.
-            </p>
           </div>
-          <fieldset class="phases">
-            <legend>Phases</legend>
-            <div v-for="(_, i) in form.phases" :key="i" class="phase">
-              <label :for="`phase-${i}`">Phase {{ i + 1 }}</label>
-              <input
-                :id="`phase-${i}`"
-                v-model.number="form.phases[i]"
-                type="number"
-                min="1"
-                max="10000"
-              />
-              <span class="muted">pts</span>
+
+          <fieldset class="create-section">
+            <legend>Schedule</legend>
+            <div class="schedule-row">
+              <div class="form-field">
+                <label for="league-round-days">Round length</label>
+                <span class="with-unit">
+                  <input
+                    id="league-round-days"
+                    v-model.number="form.roundLengthDays"
+                    class="num"
+                    type="number"
+                    min="1"
+                    max="60"
+                  />
+                  <span class="muted">days</span>
+                </span>
+              </div>
+              <div v-if="!form.usesPhases" class="form-field">
+                <label for="league-round-count">Rounds</label>
+                <input
+                  id="league-round-count"
+                  v-model.number="form.roundCount"
+                  class="num"
+                  type="number"
+                  min="1"
+                  max="100"
+                />
+              </div>
+              <label class="check use-phases">
+                <input
+                  v-model="form.usesPhases"
+                  type="checkbox"
+                  @change="((openPhase = null), clearPhaseErrors())"
+                />
+                Use phases
+              </label>
             </div>
-            <div class="phase-tools">
+          </fieldset>
+
+          <fieldset v-if="form.usesPhases" class="create-section" @input="clearPhaseErrors">
+            <legend>Phases and scoring</legend>
+            <div
+              v-for="(p, i) in form.phases"
+              :key="i"
+              class="phase-row"
+              role="group"
+              :aria-label="`Phase ${i + 1}`"
+            >
+              <span class="phase-num display" aria-hidden="true">{{ i + 1 }}</span>
+              <div class="phase-body">
+                <div class="phase-head">
+                  <span class="phase-headline">{{ phaseHeadline(p) }}</span>
+                  <button
+                    type="button"
+                    class="link-button"
+                    :aria-expanded="openPhase === i"
+                    :aria-label="
+                      (openPhase === i ? 'Done editing phase ' : 'Edit phase ') + (i + 1)
+                    "
+                    @click="togglePhase(i)"
+                  >
+                    {{ openPhase === i ? 'Done' : 'Edit' }}
+                  </button>
+                  <button
+                    v-if="i === form.phases.length - 1 && form.phases.length > 1"
+                    type="button"
+                    class="icon-button danger-icon"
+                    :aria-label="`Delete phase ${i + 1}`"
+                    :title="`Delete phase ${i + 1}`"
+                    @click="removeLastPhase"
+                  >
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"
+                      />
+                    </svg>
+                  </button>
+                  <span v-else class="icon-space" aria-hidden="true"></span>
+                </div>
+                <p v-if="openPhase !== i" class="phase-scoring">{{ phaseScoring(p) }}</p>
+                <template v-else>
+                  <div class="phase-fields">
+                    <div class="form-field">
+                      <label :for="`phase-${i}-points`">Points limit</label>
+                      <select
+                        :id="`phase-${i}-points`"
+                        v-model.number="p.pointsLimit"
+                        class="points"
+                      >
+                        <option
+                          v-for="v in POINT_LIMITS.includes(p.pointsLimit)
+                            ? POINT_LIMITS
+                            : [...POINT_LIMITS, p.pointsLimit].sort((x, y) => x - y)"
+                          :key="v"
+                          :value="v"
+                        >
+                          {{ v }} points
+                        </option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label :for="`phase-${i}-rounds`">Rounds</label>
+                      <input
+                        :id="`phase-${i}-rounds`"
+                        v-model.number="p.rounds"
+                        class="num"
+                        type="number"
+                        min="1"
+                        max="30"
+                      />
+                    </div>
+                  </div>
+                  <div class="score-grid">
+                    <div class="form-field">
+                      <label :for="`phase-${i}-win`">Win</label>
+                      <input
+                        :id="`phase-${i}-win`"
+                        v-model.number="p.winPoints"
+                        type="number"
+                        min="0"
+                        max="20"
+                      />
+                    </div>
+                    <div class="form-field">
+                      <label :for="`phase-${i}-draw`">Draw</label>
+                      <input
+                        :id="`phase-${i}-draw`"
+                        v-model.number="p.drawPoints"
+                        type="number"
+                        min="0"
+                        max="20"
+                      />
+                    </div>
+                    <div class="form-field">
+                      <label :for="`phase-${i}-loss`">Loss</label>
+                      <input
+                        :id="`phase-${i}-loss`"
+                        v-model.number="p.lossPoints"
+                        type="number"
+                        min="0"
+                        max="20"
+                      />
+                    </div>
+                    <div class="form-field">
+                      <label :for="`phase-${i}-paint`">Paint</label>
+                      <input
+                        :id="`phase-${i}-paint`"
+                        v-model.number="p.maxPaintPoints"
+                        type="number"
+                        min="0"
+                        max="20"
+                      />
+                    </div>
+                    <div class="form-field">
+                      <label :for="`phase-${i}-k`"
+                        ><abbr title="Elo K-factor: how far one game moves a rating"
+                          >Elo K</abbr
+                        ></label
+                      >
+                      <input
+                        :id="`phase-${i}-k`"
+                        v-model.number="p.eloKFactor"
+                        type="number"
+                        min="1"
+                        max="50"
+                      />
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <div v-if="form.phases.length < 12" class="add-phase-row">
               <button
-                v-if="form.phases.length < 12"
                 type="button"
-                class="link-button"
+                class="icon-button add-icon"
+                aria-label="Add phase"
+                title="Add phase"
                 @click="addPhase"
               >
-                Add phase
-              </button>
-              <button
-                v-if="form.phases.length > 1"
-                type="button"
-                class="link-button"
-                @click="form.phases.pop()"
-              >
-                Remove last phase
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
               </button>
             </div>
-            <p v-if="formErrors.phasePoints" class="form-error">{{ formErrors.phasePoints[0] }}</p>
-            <p class="hint">
-              Each phase starts with Win 3 · Draw 2 · Loss 1 league points, up to 3 paint points and
-              an Elo K-factor of 10.
-            </p>
           </fieldset>
-          <p v-if="formErrors.managerPlayerId" class="form-error">
-            {{ formErrors.managerPlayerId[0] }}
-          </p>
+
+          <fieldset v-else class="create-section" @input="clearPhaseErrors">
+            <legend>Scoring</legend>
+            <div class="score-grid">
+              <div class="form-field">
+                <label for="score-win">Win</label>
+                <input
+                  id="score-win"
+                  v-model.number="form.scoring.winPoints"
+                  type="number"
+                  min="0"
+                  max="20"
+                />
+              </div>
+              <div class="form-field">
+                <label for="score-draw">Draw</label>
+                <input
+                  id="score-draw"
+                  v-model.number="form.scoring.drawPoints"
+                  type="number"
+                  min="0"
+                  max="20"
+                />
+              </div>
+              <div class="form-field">
+                <label for="score-loss">Loss</label>
+                <input
+                  id="score-loss"
+                  v-model.number="form.scoring.lossPoints"
+                  type="number"
+                  min="0"
+                  max="20"
+                />
+              </div>
+              <div class="form-field">
+                <label for="score-k"
+                  ><abbr title="Elo K-factor: how far one game moves a rating">Elo K</abbr></label
+                >
+                <input
+                  id="score-k"
+                  v-model.number="form.scoring.eloKFactor"
+                  type="number"
+                  min="1"
+                  max="50"
+                />
+              </div>
+            </div>
+          </fieldset>
+          <p v-for="m in phaseErrors" :key="m" class="form-error">{{ m }}</p>
+
+          <div class="projected" role="status" aria-live="polite">
+            <span class="projected-label">Projected end</span>
+            <span class="projected-date display">{{ projectedEndText }}</span>
+            <span class="muted">{{ plural(totalDays, 'day', 'days') }}</span>
+          </div>
+
+          <p v-for="m in otherErrors" :key="m" class="form-error">{{ m }}</p>
           <div v-if="dialogError" class="error-box" role="alert">{{ dialogError }}</div>
           <div class="btn-row">
             <button type="button" class="btn" :disabled="busy" @click="close">Cancel</button>
@@ -1017,13 +1371,13 @@ async function copyLink() {
 
 h1 {
   margin: 0;
-  font-size: 1.9rem;
+  font-size: var(--page-title-size);
   line-height: 1.2;
 }
 
 h2 {
   margin: 0;
-  font-size: 1.2rem;
+  font-size: 1.25rem;
 }
 
 h3 {
@@ -1086,7 +1440,7 @@ p {
   background: var(--surface);
   color: var(--text);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(21, 13, 11, 0.15);
+  box-shadow: var(--shadow-raised);
 }
 
 .banner {
@@ -1169,11 +1523,7 @@ p {
 }
 
 .fresh {
-  background: var(--martian-50);
-}
-
-:root[data-theme='dark'] .fresh {
-  background: var(--night-700);
+  background: var(--highlight-bg);
 }
 
 .who {
@@ -1191,8 +1541,8 @@ p {
   width: 2rem;
   height: 2rem;
   border-radius: 50%;
-  background: var(--rust-100);
-  color: var(--rust-700);
+  background: var(--avatar-bg);
+  color: var(--avatar-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1207,14 +1557,9 @@ p {
   font-size: 0.95rem;
 }
 
-:root[data-theme='dark'] .avatar {
-  background: var(--rust-800);
-  color: var(--rust-100);
-}
-
 .admin-badge {
-  background: #e5770d;
-  color: #150d0b;
+  background: var(--badge-bg);
+  color: var(--badge-text);
   font-weight: 700;
 }
 
@@ -1226,27 +1571,19 @@ p {
 
 /* Delete actions: red, so they never look like the main button. */
 .btn.danger {
-  color: #b42318;
-  border-color: #b42318;
+  color: var(--danger-text);
+  border-color: var(--danger);
 }
 
 .btn.danger:hover:not(:disabled) {
-  background: #fdecea;
-  border-color: #b42318;
-}
-
-:root[data-theme='dark'] .btn.danger {
-  color: #f4a99f;
-}
-
-:root[data-theme='dark'] .btn.danger:hover:not(:disabled) {
-  background: #41220f;
+  background: var(--danger-hover-bg);
+  border-color: var(--danger);
 }
 
 .btn.danger-solid {
-  background: #b42318;
-  border-color: #b42318;
-  color: #ffffff;
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-solid-text);
 }
 
 .btn.danger-solid.off {
@@ -1306,7 +1643,11 @@ p {
 
 /* Dialogs */
 .wide-dialog {
-  max-width: 35rem;
+  max-width: 30rem;
+  /* The Create league form can be taller than the window (an open phase, many phases): scroll inside it. */
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
 }
 
 .manage {
@@ -1333,52 +1674,230 @@ p {
   flex: 1 1 12rem;
 }
 
-.field-row .elo {
-  width: 7.5rem;
+/* ---- Create a league (canvas: Admin boards) ----
+   One quiet field style: a sunken box with an underline, small uppercase labels. Phases read as summaries;
+   one opens at a time to edit. */
+.create-title {
+  margin-bottom: 1rem;
 }
 
-.phases {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  margin: 0;
-  padding: 0.6rem 0.9rem 0.8rem;
+.create-form {
+  gap: 0.9rem;
+}
+
+.create-form .form-field label {
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.create-form .form-field abbr {
+  text-decoration: none;
+}
+
+.create-form .form-field input,
+.create-form .form-field select {
+  min-height: 2.5rem;
+  padding: 0.35rem 0.5rem;
+  border: none;
+  border-bottom: 1.5px solid var(--border-strong);
+  border-radius: 6px 6px 0 0;
+  background: var(--surface-sunken);
+  font-variant-numeric: tabular-nums;
+}
+
+.create-form .form-field input:focus,
+.create-form .form-field select:focus {
+  border-bottom-color: var(--primary-accent);
+}
+
+.create-form .form-field input[aria-invalid='true'] {
+  border-bottom-color: var(--error-border);
+}
+
+.create-form .field-row .grow {
+  flex: 1 1 9rem;
+}
+
+.create-section {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 0.25rem 0 0;
+  padding: 0.4rem 0 0;
+  min-width: 0;
+}
+
+.create-section legend {
+  padding: 0 0.6rem 0 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-accent);
+}
+
+.schedule-row {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1.5rem;
+  padding-top: 0.25rem;
+}
+
+.with-unit {
+  display: flex;
+  align-items: center;
   gap: 0.5rem;
 }
 
-.phases legend {
-  font-weight: 600;
-  font-size: 0.85rem;
-  padding: 0 0.3rem;
+.create-form input.num {
+  width: 4rem;
 }
 
-.phase {
+.use-phases {
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+
+.use-phases input {
+  margin: 0;
+}
+
+.phase-row {
+  display: grid;
+  grid-template-columns: 2.1rem minmax(0, 1fr);
+  column-gap: 0.75rem;
+  padding: 0.6rem 0;
+}
+
+.phase-row + .phase-row {
+  border-top: 1px solid var(--border);
+}
+
+.phase-num {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 2.25rem;
+  color: var(--text-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.phase-head {
   display: flex;
   align-items: center;
   gap: 0.6rem;
+  min-height: 2.25rem;
 }
 
-.phase label {
-  width: 4.5rem;
-  font-size: 0.9rem;
+.phase-headline {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
 }
 
-.phase input {
-  box-sizing: border-box;
-  width: 7rem;
-  min-height: 2.5rem;
-  padding: 0.4rem 0.6rem;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
+.phase-scoring {
+  margin: -0.1rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.phase-tools {
+.phase-fields {
   display: flex;
-  gap: 1rem;
+  gap: 0.9rem;
+  margin-top: 0.6rem;
+}
+
+.create-form select.points {
+  width: 9rem;
+  font-weight: 600;
+}
+
+.score-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 3.5rem));
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+}
+
+.icon-button,
+.icon-space {
+  flex-shrink: 0;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.danger-icon {
+  color: var(--danger-text);
+}
+
+.danger-icon:hover {
+  background: var(--danger-hover-bg);
+}
+
+.add-icon {
+  border-color: var(--border-strong);
+  color: var(--text-accent);
+}
+
+.add-icon:hover {
+  background: var(--surface-sunken);
+}
+
+.add-phase-row {
+  border-top: 1px solid var(--border);
+  padding: 0.6rem 0 0.1rem;
+}
+
+.projected {
+  display: flex;
+  flex-direction: column;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--accent-soft);
+  border-radius: 10px;
+  background: var(--highlight-bg);
+}
+
+.projected-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-accent);
+}
+
+.projected-date {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+@media (max-width: 560px) {
+  .phase-row {
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    column-gap: 0.5rem;
+  }
+
+  .score-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .projected-date {
+    font-size: 1.3rem;
+  }
 }
 
 .warn-box {

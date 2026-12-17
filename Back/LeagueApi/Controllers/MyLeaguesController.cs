@@ -65,12 +65,13 @@ public class MyLeaguesController(LeagueDbContext db, CurrentPlayer currentPlayer
                 l.Name,
                 l.Status,
                 l.StartDate,
-                // The league's own end date, else its last phase's.
-                EndDate = l.EndDate ?? l.Phases.Max(p => p.EndDate),
+                // The league's own end date; for a finished league without one, its last phase's (a running league has none).
+                EndDate = l.EndDate ?? (l.Status == LeagueStatus.Finished ? l.Phases.Max(p => p.EndDate) : null),
                 PlayerCount = l.Members.Count,
                 PhaseCount = l.Phases.Count,
                 PhaseNumber = l.Phases.Where(p => p.Status == PhaseStatus.Active).Select(p => (int?)p.PhaseNumber).FirstOrDefault(),
                 PointsLimit = l.Phases.Where(p => p.Status == PhaseStatus.Active).Select(p => (int?)p.PointsLimit).FirstOrDefault(),
+                l.UsesPhases,
             })
             .ToListAsync(ct);
         return leagues
@@ -78,7 +79,7 @@ public class MyLeaguesController(LeagueDbContext db, CurrentPlayer currentPlayer
             .ThenByDescending(l => MyLeaguesBuilder.IsArchived(l.Status) ? l.EndDate : l.StartDate)
             .ThenBy(l => l.Name)
             .Select(l => new MyManagedLeague(
-                l.Id, l.Name, l.Status, l.PhaseNumber, l.PhaseCount, l.PointsLimit, l.StartDate, l.EndDate, l.PlayerCount))
+                l.Id, l.Name, l.Status, l.PhaseNumber, l.PhaseCount, l.PointsLimit, l.StartDate, l.EndDate, l.PlayerCount, l.UsesPhases))
             .ToList();
     }
 }

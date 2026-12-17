@@ -19,7 +19,7 @@
  * Themes: :root holds the light theme. [data-theme='dark'] on <html> switches every semantic token to its
  * dark value (set by src/composables/useTheme.ts, and before first paint by a small script in index.html).
  *
- * Contrast (WCAG): white on Rusting Anchor 500 is 4.39:1, just under the 4.5:1 needed for normal-size text,
+ * Contrast (WCAG, checked for every token pair in both themes): white on Rusting Anchor 500 is 4.39:1, just under the 4.5:1 needed for normal-size text,
  * so buttons use rust-600 (5.8:1). Vulcan Mud 500 on white is 3.89:1, so muted text uses mud-700 (6.5:1).
  */
 
@@ -88,6 +88,15 @@
   --night-850: #1c1412;
   --night-900: #150d0b; /* = Asphalt */
 
+  /* ================= Type =================
+   * Display: Barlow Condensed (self-hosted, see league.css) for headings, stat numbers, ranks and the brand.
+   * Body text stays in the system font. */
+  --font-body: system-ui, sans-serif;
+  --font-display: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif;
+  /* Page titles (h1) in the display face, which runs narrow, so they're set larger than a body-font title */
+  --page-title-size: 2.3rem;
+  --page-title-size-phone: 1.8rem;
+
   /* ================= Semantic tokens: light theme ================= */
   color-scheme: light;
 
@@ -96,7 +105,7 @@
   --surface: #ffffff;
   --surface-sunken: var(--mud-100);
   --border: var(--mud-200);
-  --border-strong: var(--mud-400);
+  --border-strong: var(--mud-500); /* input and button borders: 3.9:1 on white */
 
   /* Text */
   --text: var(--asphalt-500);
@@ -115,7 +124,7 @@
   /* Links and focus */
   --link: var(--sea-600);
   --link-hover: var(--sea-800);
-  --focus-ring: var(--martian-500);
+  --focus-ring: var(--martian-600); /* 3.9:1 on the page; martian-500 is only 2.8:1 */
 
   /* Header */
   --header-bg: var(--asphalt-500);
@@ -139,6 +148,86 @@
   --status-used-text: var(--martian-800);
   --status-expired-bg: var(--mud-100);
   --status-expired-text: var(--mud-700);
+
+  /* Tones for pills and results (league.css): one set for game results and statuses alike.
+   *   good       win, accepted, unlocked
+   *   bad        loss, disputed, revoked
+   *   neutral    draw, expired, no-show
+   *   attention  win by default, awaiting confirmation, manager */
+  --tone-good-bg: var(--sea-100);
+  --tone-good-text: var(--sea-700);
+  --tone-bad-bg: var(--rust-100);
+  --tone-bad-text: var(--rust-700);
+  --tone-neutral-bg: var(--mud-100);
+  --tone-neutral-text: var(--mud-700);
+  --tone-attention-bg: var(--martian-100);
+  --tone-attention-text: var(--martian-800);
+
+  /* Rising / falling numbers (Elo change, points) */
+  --trend-up: var(--sea-700);
+  --trend-down: var(--rust-700);
+
+  /* The two highlighted stat tiles (player card): rank, and league points */
+  --stat-rank-bg: var(--inverse-bg);
+  --stat-rank-label: var(--inverse-muted);
+  --stat-rank-value: var(--inverse-text);
+  --stat-rank-sub: var(--inverse-accent);
+  --stat-points-bg: var(--martian-100);
+  --stat-points-text: var(--martian-800);
+
+  /* Phase marker (components/PhaseSteps.vue): played, being played, still to come */
+  --phase-done: var(--rust-500);
+  --phase-current: var(--martian-600);
+  --phase-upcoming: var(--mud-500); /* drawn as an outline: an empty segment */
+
+  /* Accent text: small labels ("Current round"), icons beside them, and "time left" */
+  --text-accent: var(--rust-700);
+  --text-attention: var(--martian-800);
+  /* Quietest readable text: finished leagues in the league switcher (4.6:1 on white) */
+  --text-faint: #776d67;
+
+  /* Your own row, game or card; the current phase band on the Elo chart */
+  --highlight-bg: var(--martian-50);
+
+  /* Initials when there's no avatar photo */
+  --avatar-bg: var(--rust-100);
+  --avatar-text: var(--rust-700);
+
+  /* Inverse surfaces: dark on a light page, light on a dark one (Elo tooltip) */
+  --inverse-bg: var(--asphalt-500);
+  --inverse-text: #ffffff;
+  --inverse-muted: var(--mud-200);
+  --inverse-accent: var(--martian-300);
+
+  /* Charts */
+  --chart-grid: var(--mud-100);
+  --chart-axis: var(--mud-500);
+
+  /* Header lines and controls (the header is dark in both themes) */
+  --header-control-border: var(--mud-600);
+  --header-control-active-bg: var(--night-700);
+  --header-divider: var(--night-600);
+  --header-text-muted: var(--mud-300);
+
+  /* Small badges and the "something needs you" dot */
+  --badge-bg: var(--martian-500);
+  --badge-text: var(--asphalt-500);
+  --alert-dot: #e5484d;
+
+  /* Destructive actions (Admin: delete league, delete account) */
+  --danger: #b42318;
+  --danger-text: #b42318;
+  --danger-hover-bg: #fdecea;
+  --danger-solid-text: #ffffff;
+
+  /* Depth */
+  --shadow-raised: 0 1px 2px rgba(21, 13, 11, 0.15);
+  --shadow-pop: 0 12px 32px rgba(21, 13, 11, 0.3);
+  --backdrop: rgba(21, 13, 11, 0.45);
+
+  /* Loading placeholders (components/PageSkeleton.vue) and the shimmer passing over them */
+  --skeleton: var(--mud-200);
+  --skeleton-shine: var(--mud-100);
 }
 
 /* ================= Semantic tokens: dark theme =================
@@ -196,4 +285,67 @@
   --status-used-text: var(--martian-200);
   --status-expired-bg: var(--night-700);
   --status-expired-text: var(--mud-300);
+
+  /* Tones */
+  --tone-good-bg: var(--sea-800);
+  --tone-good-text: var(--sea-100);
+  --tone-bad-bg: var(--rust-900);
+  --tone-bad-text: var(--rust-200);
+  --tone-neutral-bg: var(--night-700);
+  --tone-neutral-text: var(--mud-200);
+  --tone-attention-bg: var(--martian-900);
+  --tone-attention-text: var(--martian-200);
+
+  --trend-up: var(--sea-300);
+  --trend-down: var(--rust-300);
+
+  /* Rank tile turns light (inverse), so it still stands apart from the league points tile. */
+  --stat-rank-bg: var(--inverse-bg);
+  --stat-rank-label: var(--inverse-muted);
+  --stat-rank-value: var(--inverse-text);
+  --stat-rank-sub: var(--inverse-accent);
+  --stat-points-bg: var(--martian-900);
+  --stat-points-text: var(--martian-200);
+
+  --phase-done: var(--rust-400);
+  --phase-current: var(--martian-500);
+  --phase-upcoming: var(--mud-600);
+
+  --text-accent: var(--martian-400);
+  --text-attention: var(--martian-300);
+  --text-faint: #958a84;
+
+  --highlight-bg: var(--night-700);
+
+  --avatar-bg: var(--rust-800);
+  --avatar-text: var(--rust-100);
+
+  --inverse-bg: var(--mud-100); /* not pure white: softer next to the dark tiles */
+  --inverse-text: var(--asphalt-500);
+  --inverse-muted: var(--mud-700);
+  --inverse-accent: var(--rust-700);
+
+  --chart-grid: var(--night-600);
+  --chart-axis: var(--mud-400);
+
+  --header-control-border: var(--mud-600);
+  --header-control-active-bg: var(--night-700);
+  --header-divider: var(--night-600);
+  --header-text-muted: var(--mud-300);
+
+  --badge-bg: var(--martian-500);
+  --badge-text: var(--asphalt-500);
+  --alert-dot: #e5484d;
+
+  --danger: #b42318;
+  --danger-text: #f4a99f;
+  --danger-hover-bg: var(--rust-900);
+  --danger-solid-text: #ffffff;
+
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --backdrop: rgba(0, 0, 0, 0.6);
+
+  --skeleton: var(--night-700);
+  --skeleton-shine: var(--night-600);
 }

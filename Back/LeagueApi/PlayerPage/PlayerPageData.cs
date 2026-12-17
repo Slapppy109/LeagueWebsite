@@ -18,6 +18,8 @@ public sealed class PlayerPageData
     public required List<LeagueStandingRow> Standings { get; init; }
     public required List<PhaseRoster> Rosters { get; init; }          // every player's roster in every phase
     public List<PlayerRecordRow> Records { get; init; } = [];         // W–L–D per player per phase (vw_PlayerRecord)
+    public Dictionary<int, DateTime> PhaseEnds { get; init; } = [];   // phase id → end (UTC), scheduled leagues only
+    public List<PhaseRound> Rounds { get; init; } = [];               // every round of every phase
     public List<Match> Matches { get; init; } = [];                   // the page player's games
     public List<MatchArmy> Armies { get; init; } = [];                // armies used in those games (both sides)
     public List<RatingHistoryEntry> Ratings { get; init; } = [];      // the page player's rating changes
@@ -42,6 +44,8 @@ public sealed class PlayerPageData
         var phaseIds = phases.Select(p => p.Id).ToList();
         var rosters = await db.PhaseRosters.AsNoTracking().Where(r => phaseIds.Contains(r.PhaseId)).ToListAsync(ct);
         var records = await db.PlayerRecords.AsNoTracking().Where(r => r.LeagueId == leagueId).ToListAsync(ct);
+        var phaseEnds = await Services.LeagueSchedule.PhaseEndsAsync(db, leagueId, ct);
+        var rounds = await db.PhaseRounds.AsNoTracking().Where(r => phaseIds.Contains(r.PhaseId)).ToListAsync(ct);
 
         return new PlayerPageData
         {
@@ -51,7 +55,9 @@ public sealed class PlayerPageData
             PlayerNames = players.ToDictionary(p => p.Id, p => p.DisplayName),
             Standings = standings,
             Rosters = rosters,
-            Records = records
+            Records = records,
+            PhaseEnds = phaseEnds,
+            Rounds = rounds
         };
     }
 
@@ -82,7 +88,7 @@ public sealed class PlayerPageData
         return new PlayerPageData
         {
             League = data.League, Phases = data.Phases, Members = data.Members, PlayerNames = data.PlayerNames,
-            Standings = data.Standings, Rosters = data.Rosters, Records = data.Records,
+            Standings = data.Standings, Rosters = data.Rosters, Records = data.Records, PhaseEnds = data.PhaseEnds, Rounds = data.Rounds,
             Matches = matches, Armies = armies, Ratings = ratings,
             PaintSubmissions = paint, PaintPoints = paintPoints, Adjustments = adjustments,
             Photos = photos.ToDictionary(p => p.Id)

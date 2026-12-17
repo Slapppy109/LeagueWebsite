@@ -9,10 +9,17 @@ public record PhaseInfo(
     int WinPoints, int LossPoints, int DrawPoints, int MaxPaintPoints, double EloKFactor,
     DateOnly? StartDate, DateOnly? EndDate, PhaseStatus Status);
 
+/// <summary>The round being played in the active phase: the first whose deadline hasn't passed (else the last).</summary>
+public record RoundInfo(int RoundNumber, int RoundCount, DateOnly? StartsOn, DateTime? PlayBy);
+
+/// <summary>
+/// UsesPhases false: a league of rounds only, with no painting. It has one phase, which pages don't show;
+/// they show CurrentRound instead.
+/// </summary>
 public record LeagueDetail(
     int Id, string Name, string? Description, string GameSystem, LeagueStatus Status,
     DateOnly? StartDate, DateOnly? EndDate, double StartingElo, int NoShowWinnerScore,
-    int? CurrentPhaseId, List<PhaseInfo> Phases);
+    int? CurrentPhaseId, List<PhaseInfo> Phases, bool UsesPhases, RoundInfo? CurrentRound);
 
 /// <summary>One row of the league's player list (standings order). Record counts confirmed games; wins include wins by default.</summary>
 public record PlayerListItem(
@@ -106,11 +113,12 @@ public record PlayerRosters(CurrentRoster Current, List<UsedRoster> History);
 
 public record PaintPhoto(Guid Id, string Url, DateTime? UploadedAt);
 
+/// <summary>UploadsCloseAt: when uploads close (the phase's last deadline, UTC); null when a manager ends the phase by hand.</summary>
 public record PaintPhase(
     int PhaseId, int PhaseNumber, string Name, int PointsLimit, PhaseStatus Status,
     PaintPhoto? Before, PaintPhoto? After,
     int? PointsAwarded, int MaxPoints, string? Notes,
-    string PaintStatus, bool CanUpload);
+    string PaintStatus, bool CanUpload, DateTime? UploadsCloseAt);
 
 // ---------- Actions ----------
 

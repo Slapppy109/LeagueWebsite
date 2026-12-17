@@ -15,6 +15,10 @@ public class League
     public double StartingElo { get; set; } = 1500;
     /// <summary>VP awarded to the present player in a no-show (the absent player gets 0).</summary>
     public int NoShowWinnerScore { get; set; } = 80;
+    /// <summary>False: a league of rounds only. It still has one phase (games, standings and rosters need one); pages hide it.</summary>
+    public bool UsesPhases { get; set; } = true;
+    /// <summary>Days in each round, as set when the league was created (null for older leagues).</summary>
+    public int? RoundLengthDays { get; set; }
     public int? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

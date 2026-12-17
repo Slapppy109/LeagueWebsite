@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using LeagueApi.Auth;
@@ -5,6 +6,7 @@ using LeagueApi.Data;
 using LeagueApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -52,7 +54,10 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.Name = "league.auth";
     options.Cookie.HttpOnly = true;                       // not readable from JavaScript
     options.Cookie.SameSite = SameSiteMode.Strict;        // never sent by other sites (CSRF protection)
-    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    // Only sent over https on the server. Development runs on plain http (Vite proxies /api), so it can't insist there.
+    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
     options.ExpireTimeSpan = TimeSpan.FromDays(30);
     options.SlidingExpiration = true;
 
@@ -79,6 +84,16 @@ builder.Services.AddDataProtection()
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
+// Behind a reverse proxy (Caddy, nginx …) that handles https: take the visitor's IP address and "https" from the
+// proxy's X-Forwarded-* headers, so rate limits count each visitor and https redirects don't loop. Only a proxy on this
+// machine is trusted, unless ReverseProxy:Address names the proxy's IP (e.g. another container on the home server).
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    if (builder.Configuration["ReverseProxy:Address"] is { Length: > 0 } proxy)
+        options.KnownProxies.Add(IPAddress.Parse(proxy));
+});
+
 // Slow down password and invite-code guessing: 10 attempts per minute per IP address on sign-in and register.
 builder.Services.AddRateLimiter(options =>
 {
@@ -100,8 +115,9 @@ builder.Services.AddScoped<LeagueInvites>();               // invite status, joi
 builder.Services.AddScoped<MatchWorkflow>();
 builder.Services.AddSingleton<PhotoStorage>();                 // photos on disk: Photos:Path (default App_Data/photos)
 builder.Services.AddScoped<BeforePhotoRequests>();
+builder.Services.AddScoped<LeagueSchedule>();                  // starts and finishes leagues and phases on their dates
 builder.Services.AddHostedService<NoShowAutoConfirmService>(); // confirms undisputed no-shows after 48 hours
-builder.Services.AddHostedService<BeforePhotoRequestService>(); // asks for before photos when a phase starts
+builder.Services.AddHostedService<BeforePhotoRequestService>(); // league schedule, then before photos when a phase starts
 
 // ---------- MVC ----------
 builder.Services.AddControllers()
@@ -113,6 +129,8 @@ builder.Services.AddOpenApi();
 var app = builder.Build();
 
 // ---------- Pipeline ----------
+app.UseForwardedHeaders();   // first, so everything after sees the visitor's address and scheme
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi().AllowAnonymous();

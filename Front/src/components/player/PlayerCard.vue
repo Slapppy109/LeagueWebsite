@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { LeagueDetail, PlayerSummary } from '@/api/client'
-import { armyLine, elo, eloChange, initials, recordLabel, recordText } from '@/utils/format'
+import PhaseSteps from '@/components/PhaseSteps.vue'
+import {
+  armyLine,
+  elo,
+  eloChange,
+  initials,
+  recordLabel,
+  recordText,
+  shortDate,
+} from '@/utils/format'
 
 // Name and army on top, then the season stats in a fixed grid, so every player's card has the same layout.
 // Rank and league points (what the standings go by) are the highlighted pair.
@@ -22,6 +31,8 @@ const record = computed(() => recordText(props.summary.record))
 const recordSub = computed(() => recordLabel(props.summary.record.draws > 0))
 
 const phase = computed(() => props.summary.currentPhase)
+// A league without phases is followed round by round.
+const round = computed(() => (props.league.usesPhases ? null : props.league.currentRound))
 </script>
 
 <template>
@@ -62,11 +73,28 @@ const phase = computed(() => props.summary.currentPhase)
       <div class="stat">
         <dt>Elo</dt>
         <dd class="value">{{ elo(summary.elo) }}</dd>
-        <dd class="sub">{{ eloChange(summary.eloChangeThisPhase) }} this phase</dd>
+        <dd class="sub">
+          {{ eloChange(summary.eloChangeThisPhase) }}
+          {{ league.usesPhases ? 'this phase' : 'so far' }}
+        </dd>
       </div>
-      <div v-if="phase" class="stat stat-phase">
-        <dt>Phase {{ phase.phaseNumber }} of {{ league.phases.length }}</dt>
+      <div v-if="phase && round" class="stat stat-phase">
+        <dt>Round</dt>
+        <dd class="value">{{ round.roundNumber }} of {{ round.roundCount }}</dd>
+        <dd class="sub">
+          <template v-if="round.playBy">Play by {{ shortDate(round.playBy) }} · </template
+          >{{ phase.pointsLimit }} pts
+        </dd>
+      </div>
+      <div v-else-if="phase" class="stat stat-phase">
+        <dt v-if="league.usesPhases">
+          Phase {{ phase.phaseNumber }} of {{ league.phases.length }}
+        </dt>
+        <dt v-else>Points limit</dt>
         <dd class="value">{{ phase.pointsLimit }} pts</dd>
+        <dd v-if="league.usesPhases" class="steps">
+          <PhaseSteps :count="league.phases.length" :current="phase.phaseNumber" />
+        </dd>
         <dd class="sub">
           {{ summary.gamesThisPhase }} game{{ summary.gamesThisPhase === 1 ? '' : 's' }} played
         </dd>
@@ -95,8 +123,8 @@ const phase = computed(() => props.summary.currentPhase)
   height: 3.5rem;
   border-radius: 50%;
   object-fit: cover;
-  background: var(--rust-100);
-  color: var(--rust-700);
+  background: var(--avatar-bg);
+  color: var(--avatar-text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -105,18 +133,13 @@ const phase = computed(() => props.summary.currentPhase)
   flex-shrink: 0;
 }
 
-:root[data-theme='dark'] .avatar {
-  background: var(--rust-800);
-  color: var(--rust-100);
-}
-
 .names {
   min-width: 0;
 }
 
 h1 {
   margin: 0;
-  font-size: 1.75rem;
+  font-size: 2.1rem;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
@@ -164,7 +187,7 @@ h1 {
 }
 
 .value {
-  font-size: 1.5rem;
+  font-size: 1.75rem;
   font-weight: 700;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
@@ -175,62 +198,41 @@ h1 {
   color: var(--text-muted);
 }
 
+.steps {
+  margin: 0.3rem 0 0.25rem !important;
+}
+
+/* Rank and league points (what the standings go by) are the highlighted pair; colours and their dark-theme
+   versions come from palette.css (--stat-rank-*, --stat-points-*). */
 .stat-rank {
-  background: var(--asphalt-500);
+  background: var(--stat-rank-bg);
 }
 
 .stat-rank dt {
-  color: var(--mud-200);
+  color: var(--stat-rank-label);
 }
 
 .stat-rank .value {
-  color: #ffffff;
+  color: var(--stat-rank-value);
 }
 
 .stat-rank .sub {
-  color: var(--martian-300);
-}
-
-/* Dark theme: the rank box turns light, so it still stands apart from the league points box. */
-:root[data-theme='dark'] .stat-rank {
-  background: var(--mud-100);
-}
-
-:root[data-theme='dark'] .stat-rank dt {
-  color: var(--mud-700);
-}
-
-:root[data-theme='dark'] .stat-rank .value {
-  color: var(--asphalt-500);
-}
-
-:root[data-theme='dark'] .stat-rank .sub {
-  color: var(--rust-700);
+  color: var(--stat-rank-sub);
 }
 
 .stat-lp {
-  background: var(--martian-100);
+  background: var(--stat-points-bg);
 }
 
 .stat-lp dt,
 .stat-lp .value,
 .stat-lp .sub {
-  color: var(--martian-800);
-}
-
-:root[data-theme='dark'] .stat-lp {
-  background: var(--martian-900);
-}
-
-:root[data-theme='dark'] .stat-lp dt,
-:root[data-theme='dark'] .stat-lp .value,
-:root[data-theme='dark'] .stat-lp .sub {
-  color: var(--martian-200);
+  color: var(--stat-points-text);
 }
 
 @media (max-width: 720px) {
   h1 {
-    font-size: 1.4rem;
+    font-size: 1.7rem;
   }
 }
 
@@ -272,7 +274,7 @@ h1 {
   }
 
   .value {
-    font-size: 1.15rem;
+    font-size: 1.35rem;
     white-space: nowrap;
   }
 

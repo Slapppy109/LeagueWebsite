@@ -91,7 +91,10 @@ function usedWhen(r: UsedRoster) {
     <section class="card">
       <div class="card-head">
         <h2>
-          <template v-if="current.phaseName"
+          <template v-if="current.phaseName && !league.usesPhases"
+            >Roster · {{ current.pointsLimit }} pts</template
+          >
+          <template v-else-if="current.phaseName"
             >{{ current.phaseName }} roster · {{ current.pointsLimit }} pts</template
           >
           <template v-else>Roster</template>
@@ -111,7 +114,13 @@ function usedWhen(r: UsedRoster) {
         </p>
         <p v-else class="muted meta">
           {{
-            current.phaseName ? 'No roster submitted for this phase yet.' : 'No phase is active.'
+            !current.phaseName
+              ? league.usesPhases
+                ? 'No phase is active.'
+                : "The league hasn't started yet."
+              : league.usesPhases
+                ? 'No roster submitted for this phase yet.'
+                : 'No roster submitted yet.'
           }}
         </p>
 
@@ -231,7 +240,10 @@ function usedWhen(r: UsedRoster) {
       <ol>
         <li v-for="(r, i) in rosters.history" :key="i">
           <div class="history-head">
-            <strong>{{ r.phases.join(', ') }} · {{ r.totalPoints }} pts</strong>
+            <strong
+              >{{ league.usesPhases ? `${r.phases.join(', ')} · ` : ''
+              }}{{ r.totalPoints }} pts</strong
+            >
             <span class="pill" :class="r.label === 'Current' ? 'pill-win' : 'pill-draw'">{{
               r.label
             }}</span>
@@ -391,7 +403,7 @@ function usedWhen(r: UsedRoster) {
 
 .history h2 {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1.25rem;
 }
 
 .history ol {

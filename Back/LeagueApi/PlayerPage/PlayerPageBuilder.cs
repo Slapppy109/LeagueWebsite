@@ -19,7 +19,20 @@ public static class PlayerPageBuilder
     public static LeagueDetail League(PlayerPageData d) => new(
         d.League.Id, d.League.Name, d.League.Description, d.League.GameSystem, d.League.Status,
         d.League.StartDate, d.League.EndDate, d.League.StartingElo, d.League.NoShowWinnerScore,
-        d.ActivePhase?.Id, d.Phases.Select(ToInfo).ToList());
+        d.ActivePhase?.Id, d.Phases.Select(ToInfo).ToList(), d.League.UsesPhases, CurrentRound(d));
+
+    /// <summary>The active phase's round being played: the first whose deadline hasn't passed, else its last.</summary>
+    public static RoundInfo? CurrentRound(PlayerPageData d, DateTime? now = null)
+    {
+        var active = d.ActivePhase;
+        if (active is null) return null;
+        var rounds = d.Rounds.Where(r => r.PhaseId == active.Id).OrderBy(r => r.RoundNumber).ToList();
+        if (rounds.Count == 0) return null;
+        var at = now ?? DateTime.UtcNow;
+        // A round without a deadline (set up with SQL) counts as still open.
+        var round = rounds.FirstOrDefault(r => r.PlayBy is null || r.PlayBy >= at) ?? rounds[^1];
+        return new RoundInfo(round.RoundNumber, rounds.Count, round.StartsOn, round.PlayBy);
+    }
 
     public static List<PlayerListItem> Players(PlayerPageData d, int? viewerId) =>
         d.Members
@@ -74,9 +87,10 @@ public static class PlayerPageBuilder
             new RosterStatus(rosterLock.CanEdit, rosterLock.Reason),
             roster?.TotalPoints,
             active?.PointsLimit,
-            active is null ? "No active phase" : PaintStatus(d, active.Id),
+            // A league without phases has no painting.
+            !d.League.UsesPhases ? "" : active is null ? "No active phase" : PaintStatus(d, active.Id),
             d.PaintPoints.Where(p => startedPhaseIds.Contains(p.PhaseId)).Sum(p => p.PointsAwarded),
-            d.Phases.Where(p => startedPhaseIds.Contains(p.Id)).Sum(p => p.MaxPaintPoints));
+            d.League.UsesPhases ? d.Phases.Where(p => startedPhaseIds.Contains(p.Id)).Sum(p => p.MaxPaintPoints) : 0);
 
         var adjustments = d.Adjustments
             .OrderByDescending(a => a.CreatedAt)
@@ -228,6 +242,7 @@ public static class PlayerPageBuilder
 
     public static List<PaintPhase> Painting(PlayerPageData d, int playerId, int? viewerId)
     {
+        if (!d.League.UsesPhases) return [];   // a league without phases has no painting
         var isMe = playerId == viewerId;
         return d.Phases
             .Where(p => p.Status != PhaseStatus.Upcoming)
@@ -236,11 +251,15 @@ public static class PlayerPageBuilder
             {
                 var s = d.PaintSubmissions.FirstOrDefault(x => x.PhaseId == p.Id);
                 var award = d.PaintPoints.FirstOrDefault(x => x.PhaseId == p.Id);
+                DateTime? closes = d.PhaseEnds.TryGetValue(p.Id, out var end) ? end : null;
                 return new PaintPhase(p.Id, p.PhaseNumber, p.Name, p.PointsLimit, p.Status,
                     PhotoOf(s?.BeforePhotoId, s?.BeforeAt), PhotoOf(s?.AfterPhotoId, s?.AfterAt),
                     award?.PointsAwarded, p.MaxPaintPoints, award?.Notes,
                     PaintStatus(d, p.Id),
-                    CanUpload: isMe && p.Status == PhaseStatus.Active && award is null);
+                    // The same rule PaintingController checks on upload.
+                    CanUpload: isMe && p.Status == PhaseStatus.Active && award is null &&
+                               (closes is null || DateTime.UtcNow <= closes),
+                    UploadsCloseAt: closes);
             })
             .ToList();
     }
@@ -265,7 +284,7 @@ public static class PlayerPageBuilder
     private static RosterRules.RosterLock RosterLockFor(PlayerPageData d, int playerId, bool isMe)
     {
         var active = d.ActivePhase;
-        if (active is null) return new(false, "No phase is active.");
+        if (active is null) return new(false, d.League.UsesPhases ? "No phase is active." : "The league isn't running.");
         var roster = d.Rosters.FirstOrDefault(r => r.PhaseId == active.Id && r.PlayerId == playerId);
         var result = RosterRules.Evaluate(playerId, active, roster, d.Matches.Where(m => m.PhaseId == active.Id));
         // The reason is written to the owner ("your last game…"); other people just see locked / open.

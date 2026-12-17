@@ -141,7 +141,7 @@ async function submit() {
 
 h1 {
   margin: 0 0 1.1rem;
-  font-size: 1.75rem;
+  font-size: 2.1rem;
   line-height: 1.2;
 }
 
@@ -228,7 +228,7 @@ h1 {
   }
 
   h1 {
-    font-size: 1.5rem;
+    font-size: var(--page-title-size-phone);
   }
 }
 </style>

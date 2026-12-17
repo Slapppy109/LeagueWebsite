@@ -12,6 +12,7 @@ import {
   recordLabel,
   recordText,
 } from '@/utils/format'
+import PageSkeleton from '@/components/PageSkeleton.vue'
 
 // Everyone in a league, ranked by league points, with a switcher for your other leagues in the corner.
 // A finished league shows its final standings and the champion.
@@ -82,7 +83,7 @@ const playerLink = (p: api.PlayerListItem) => ({
       />
     </div>
 
-    <p v-if="loading && !league" class="muted">Loading…</p>
+    <PageSkeleton v-if="loading && !league" layout="players" />
     <div v-else-if="error" class="error-banner" role="alert">{{ error }}</div>
 
     <template v-else-if="league">
@@ -190,7 +191,7 @@ const playerLink = (p: api.PlayerListItem) => ({
 
 h1 {
   margin: 0;
-  font-size: 1.9rem;
+  font-size: var(--page-title-size);
   line-height: 1.2;
 }
 
@@ -204,14 +205,9 @@ h1 {
   gap: 0.6rem;
   padding: 0.6rem 0.875rem;
   border-radius: 10px;
-  background: var(--mud-100);
-  color: var(--asphalt-500);
+  background: var(--surface-sunken);
+  color: var(--text);
   font-size: 0.9rem;
-}
-
-:root[data-theme='dark'] .finished-banner {
-  background: var(--night-700);
-  color: var(--mud-200);
 }
 
 .list-card {
@@ -224,7 +220,7 @@ h1 {
 .list-card h2 {
   margin: 0;
   padding: 0.875rem 1.25rem;
-  font-size: 1rem;
+  font-size: 1.25rem;
 }
 
 .empty {
@@ -287,13 +283,8 @@ h1 {
   justify-content: center;
   font-size: 0.75rem;
   font-weight: 700;
-  background: var(--rust-100);
-  color: var(--rust-700);
-}
-
-:root[data-theme='dark'] .avatar {
-  background: var(--rust-800);
-  color: var(--rust-100);
+  background: var(--avatar-bg);
+  color: var(--avatar-text);
 }
 
 .name {
@@ -302,11 +293,7 @@ h1 {
 }
 
 .me {
-  background: var(--martian-50);
-}
-
-:root[data-theme='dark'] .me {
-  background: var(--night-700);
+  background: var(--highlight-bg);
 }
 
 .small {
@@ -369,7 +356,7 @@ h1 {
 
 @media (max-width: 720px) {
   h1 {
-    font-size: 1.5rem;
+    font-size: var(--page-title-size-phone);
   }
 
   .top {
