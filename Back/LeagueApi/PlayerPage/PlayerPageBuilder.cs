@@ -141,14 +141,21 @@ public static class PlayerPageBuilder
 
     // ---------------------------------------------------------------- Matches tab
 
-    public static PlayerMatches Matches(PlayerPageData d, int playerId, int? viewerId)
+    public static PlayerMatches Matches(PlayerPageData d, int playerId, int? viewerId, DateTime? nowUtc = null)
     {
         var isMe = playerId == viewerId;
         var active = d.ActivePhase;
+        var now = nowUtc ?? DateTime.UtcNow;
 
+        // The earliest game still to play in a round that has started (games drawn ahead wait for their round).
         NextUpMatch? nextUp = null;
         var next = active is null ? null : d.Matches
             .Where(m => m.PhaseId == active.Id && m.Status == MatchStatus.Scheduled && m.SubmittedAt is null)
+            .Where(m =>
+            {
+                var dates = d.Rounds.FirstOrDefault(r => r.PhaseId == m.PhaseId && r.RoundNumber == m.RoundNumber);
+                return now >= Services.RoundStartNotices.StartOf(dates?.StartsOn, dates?.PlayBy, d.League.RoundLengthDays, m.CreatedAt);
+            })
             .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)
             .FirstOrDefault();
         if (next is not null)

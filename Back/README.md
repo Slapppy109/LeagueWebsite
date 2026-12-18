@@ -84,12 +84,12 @@ endpoint works only on **your own** player (the server checks, not just the page
 | `GET /api/leagues/{leagueId}/players` | everyone, in standings order, with each player's W–L–D (wins include wins by default, as on the Player page) |
 | `GET /api/leagues/{leagueId}/players/{playerId}` | player card, at a glance, point adjustments, `isMe` |
 | `GET …/players/{playerId}/elo-history` | starting Elo plus one point per confirmed game (no-shows are flat), phase bands |
-| `GET …/players/{playerId}/matches` | "Next up" game and history grouped by phase |
+| `GET …/players/{playerId}/matches` | "Next up" game (only once its round has started) and history grouped by phase |
 | `GET …/players/{playerId}/rosters` | current roster and every list used in league games (Current / Retired) |
 | `GET …/players/{playerId}/painting` | before/after photos and paint points per phase |
-| `GET /api/leagues/{leagueId}/matches` | Matches page: the current round (games, "play by" deadline, byes) and every earlier round, newest first; `isMe` / `isMine` mark yours |
+| `GET /api/leagues/{leagueId}/matches` | Matches page: the current round (games, "play by" deadline, byes) and every earlier round, newest first; `isMe` / `isMine` mark yours. Only rounds that have started are shown; between rounds the finished round stays current until the next one starts |
 | `PUT /api/leagues/{leagueId}/roster` | edit your roster for the active phase (plain text, or one https link) and its usual `forceDisposition` (required) |
-| `POST /api/matches/{id}/result` | submit your game's score, optional battle report link, and the force disposition each army used (`myDisposition`, `opponentDisposition`; each defaults to that player's roster) |
+| `POST /api/matches/{id}/result` | submit your game's score, optional battle report link, and the force disposition each army used (`myDisposition`, `opponentDisposition`; each defaults to that player's roster). 409 before the game's round has started (no-show reports too) |
 | `POST /api/matches/{id}/no-show` | report that your opponent didn't show up |
 | `POST /api/matches/{id}/confirm` | confirm the result your opponent submitted |
 | `POST /api/matches/{id}/dispute` | dispute it (league managers are notified) |
@@ -217,7 +217,10 @@ A site invite with no league is made on the Invites page (`POST /api/invites` wi
   **Swiss** to the end. A league without phases is Swiss every round. A manager can move where Swiss starts
   (`Leagues.SwissStartRound`, `PUT …/pairings/plan`). Rounds are counted through the whole league in phase order; pairing
   fills the `PhaseRounds` rounds after the last round that has games, skipping finished phases and empty rounds past
-  their deadline. Players are the members whose account isn't deleted, seated in the order they joined.
+  their deadline. Players are the members whose account isn't deleted, seated in the order they joined. Someone who
+  joins during round robin (an invite accepted, or signing up with one) has every round-robin round that hasn't started
+  drawn again with them in (`MatchPairing.RedrawForNewMemberAsync`); rounds already under way and Swiss rounds stay
+  as they are, and nothing is redrawn if a round that hasn't started already has a result.
   Round robin: every round-robin round is drawn as soon as the league is active, all at once (status Scheduled), so the
   Manage page can show them as Future pairings. The circle method gives everyone a different opponent each round and,
   with an odd number, one bye per cycle (byes aren't stored: no game that round means a bye). It starts at the point of

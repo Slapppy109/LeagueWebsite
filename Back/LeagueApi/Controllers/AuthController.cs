@@ -17,7 +17,8 @@ public class AuthController(
     LeagueDbContext db,
     UserManager<IdentityUser> userManager,
     SignInManager<IdentityUser> signInManager,
-    LeagueInvites leagueInvites) : ControllerBase
+    LeagueInvites leagueInvites,
+    MatchPairing pairing) : ControllerBase
 {
     /// <summary>
     /// Creates an account from an invite code: Identity user + Player profile, joins the invite's league (if any),
@@ -97,6 +98,7 @@ public class AuthController(
 
         if (invite.LeagueId is int joinedLeagueId)
         {
+            await pairing.RedrawForNewMemberAsync(joinedLeagueId, cancellationToken);
             await leagueInvites.NotifyCreatorAsync(invite, LeagueInvites.AcceptedType,
                 $"{player.DisplayName} signed up and joined {await leagueInvites.LeagueNameAsync(joinedLeagueId, cancellationToken)} with your invite.",
                 cancellationToken);

@@ -23,7 +23,8 @@ namespace LeagueApi.Controllers;
 [ApiController]
 [Route("api/invites")]
 public class InvitesController(
-    LeagueDbContext db, UserManager<IdentityUser> userManager, CurrentPlayer currentPlayer, LeagueInvites leagueInvites)
+    LeagueDbContext db, UserManager<IdentityUser> userManager, CurrentPlayer currentPlayer, LeagueInvites leagueInvites,
+    MatchPairing pairing)
     : ControllerBase
 {
     private bool IsAdmin => User.IsInRole(Roles.Admin);
@@ -454,6 +455,7 @@ public class InvitesController(
             return Problem(statusCode: StatusCodes.Status409Conflict, title: "This invite was used or cancelled just now.");
         }
         await transaction.CommitAsync(cancellationToken);
+        await pairing.RedrawForNewMemberAsync(leagueId, cancellationToken);
         return new JoinedLeague(leagueId, await leagueInvites.LeagueNameAsync(leagueId, cancellationToken));
     }
 

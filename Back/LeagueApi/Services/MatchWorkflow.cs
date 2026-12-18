@@ -34,6 +34,7 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
         var match = await db.Matches.SingleOrDefaultAsync(m => m.Id == matchId, ct);
         var check = CheckCanSubmit(match, callerId);
         if (!check.Ok) return check;
+        if (!await RoundStartedAsync(match!, ct)) return StepResult.Conflict(RoundNotStarted);
 
         var phase = await db.LeaguePhases.SingleAsync(p => p.Id == match!.PhaseId, ct);
         var now = DateTime.UtcNow;
@@ -84,6 +85,7 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
         var match = await db.Matches.SingleOrDefaultAsync(m => m.Id == matchId, ct);
         var check = CheckCanSubmit(match, callerId);
         if (!check.Ok) return check;
+        if (!await RoundStartedAsync(match!, ct)) return StepResult.Conflict(RoundNotStarted);
 
         var phase = await db.LeaguePhases.SingleAsync(p => p.Id == match!.PhaseId, ct);
         var league = await db.Leagues.SingleAsync(l => l.Id == match!.LeagueId, ct);
@@ -138,10 +140,8 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
 
         var phase = await db.LeaguePhases.SingleAsync(p => p.Id == match.PhaseId, ct);
         var league = await db.Leagues.SingleAsync(l => l.Id == match.LeagueId, ct);
-        var dates = await db.PhaseRounds.AsNoTracking().SingleOrDefaultAsync(r => r.PhaseId == match.PhaseId && r.RoundNumber == match.RoundNumber, ct);
+        if (!await RoundStartedAsync(match, ct)) return StepResult.Conflict(RoundNotStarted);
         var now = DateTime.UtcNow;
-        if (now < RoundStartNotices.StartOf(dates?.StartsOn, dates?.PlayBy, league.RoundLengthDays, match.CreatedAt))
-            return StepResult.Conflict("This game's round hasn't started yet.");
 
         var presentIsPlayer1 = match.Player2Id == absentId;
         var presentId = presentIsPlayer1 ? match.Player1Id : match.Player2Id;
@@ -437,6 +437,17 @@ public class MatchWorkflow(LeagueDbContext db, ILogger<MatchWorkflow> logger)
         });
         p1.CurrentElo = elo.NewRatingA;
         p2.CurrentElo = elo.NewRatingB;
+    }
+
+    private const string RoundNotStarted = "This game's round hasn't started yet.";
+
+    /// <summary>Whether the game's round has begun (RoundStartNotices.StartOf); games drawn ahead wait for it.</summary>
+    private async Task<bool> RoundStartedAsync(Match match, CancellationToken ct)
+    {
+        var dates = await db.PhaseRounds.AsNoTracking()
+            .SingleOrDefaultAsync(r => r.PhaseId == match.PhaseId && r.RoundNumber == match.RoundNumber, ct);
+        var roundLengthDays = await db.Leagues.Where(l => l.Id == match.LeagueId).Select(l => l.RoundLengthDays).SingleAsync(ct);
+        return DateTime.UtcNow >= RoundStartNotices.StartOf(dates?.StartsOn, dates?.PlayBy, roundLengthDays, match.CreatedAt);
     }
 
     private static StepResult CheckCanSubmit(Match? match, int callerId)

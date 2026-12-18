@@ -38,6 +38,26 @@ export function parseRules(markdown: string): RulesBlock[] {
   return blocks
 }
 
+/** An id for each heading and subheading, by block index ("rule-scoring", then "rule-scoring-2" for a repeat). */
+export function headingAnchors(blocks: RulesBlock[]): Map<number, string> {
+  const anchors = new Map<number, string>()
+  const used = new Set<string>()
+  blocks.forEach((b, i) => {
+    if (b.kind !== 'heading' && b.kind !== 'subheading') return
+    const base =
+      'rule-' +
+      (b.text
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'section')
+    let id = base
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`
+    used.add(id)
+    anchors.set(i, id)
+  })
+  return anchors
+}
+
 const headings = (blocks: RulesBlock[]) =>
   blocks.filter((b) => b.kind === 'heading' || b.kind === 'subheading').map((b) => b.text)
 

@@ -9,14 +9,17 @@ import { useLeagueStore } from '@/stores/league'
 // - "/" (the home page, and where signing in takes you): your own player page in your latest league — the running
 //   league that started most recently, else one that's about to start, else the most recently finished one. It
 //   ignores the league you last looked at, so you always start on your current league.
-// - The header's "Players" and "Matches" links: that page for the selected league if you're in it (see
+// - The header's "Players", "Matches" and "Rules" links: that page for the selected league if you're in it (see
 //   stores/league.ts), else the same latest league.
 // Not in any league yet: home goes to My leagues, which explains how to join; the others say so here.
 const route = useRoute()
 const router = useRouter()
 const section = computed(() => route.meta.section ?? 'players')
 const title = computed(
-  () => ({ home: 'Your player page', matches: 'Matches', players: 'Players' })[section.value],
+  () =>
+    ({ home: 'Your player page', matches: 'Matches', players: 'Players', rules: 'League rules' })[
+      section.value
+    ],
 )
 const auth = useAuthStore()
 const message = ref('Loading…')

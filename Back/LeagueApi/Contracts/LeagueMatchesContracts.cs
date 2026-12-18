@@ -15,7 +15,8 @@ public record LeagueMatches(
     int PlayedCount);
 
 /// <summary>
-/// The earliest round of the active phase that still has games without a confirmed result. PlayBy is the deadline
+/// The earliest started round of the active phase that still has games without a confirmed result; between rounds,
+/// the last round that started, until the next one starts (LeagueMatchesBuilder). PlayBy is the deadline
 /// (UTC), or null if the manager hasn't set one. Byes are league members with no game this round.
 /// </summary>
 public record CurrentRound(

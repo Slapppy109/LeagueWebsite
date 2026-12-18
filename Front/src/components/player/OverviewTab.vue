@@ -22,7 +22,7 @@ const matchesById = computed(
 
 const glance = computed(() => props.summary.atAGlance)
 const rosterLabel = computed(() => (glance.value.roster.canEdit ? 'Unlocked' : 'Locked'))
-const phaseName = computed(() => props.summary.currentPhase?.name ?? 'Painting')
+const phaseName = computed(() => props.summary.currentPhase?.name)
 
 /** The letter in the phone list's result circle: W, L, D, W* for a win by default, or … while unconfirmed. */
 function resultLetter(m: MatchRow): string {
@@ -168,7 +168,7 @@ function resultLetter(m: MatchRow): string {
             </template>
             <template v-else>
               <dt>
-                Painting<span class="wide-note"> ({{ phaseName }})</span>
+                Painting<span v-if="phaseName" class="wide-note"> ({{ phaseName }})</span>
               </dt>
               <dd>
                 {{ glance.paintStatus }}

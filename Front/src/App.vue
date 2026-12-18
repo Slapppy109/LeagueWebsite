@@ -17,7 +17,8 @@ const route = useRoute()
 /** Players list and player pages all light up the header's "Players" link. */
 const inPlayers = computed(() => route.meta.section === 'players')
 const inMatches = computed(() => route.meta.section === 'matches')
-// Players / Matches open the selected league when you're in it (site admins: any league, since they manage them
+const inRules = computed(() => route.meta.section === 'rules')
+// Players / Matches / Rules open the selected league when you're in it (site admins: any league, since they manage them
 // all); otherwise /players and /matches pick one for you.
 const leagueStore = useLeagueStore()
 const selectedLeague = computed(() =>
@@ -30,6 +31,9 @@ const playersLink = computed(() =>
 )
 const matchesLink = computed(() =>
   selectedLeague.value ? `/leagues/${selectedLeague.value}/matches` : '/matches',
+)
+const rulesLink = computed(() =>
+  selectedLeague.value ? `/leagues/${selectedLeague.value}/rules` : '/rules',
 )
 // On an invite link, "Sign in" opens the sign-in-and-join form for that invite instead of the plain sign-in page.
 const signInLink = computed(() =>
@@ -83,6 +87,13 @@ async function signOut() {
 
     <nav v-if="auth.user" class="site-nav desktop-only" aria-label="Main">
       <RouterLink to="/leagues">My leagues</RouterLink>
+      <RouterLink
+        :to="rulesLink"
+        :class="{ current: inRules }"
+        :aria-current="inRules ? 'page' : undefined"
+      >
+        Rules
+      </RouterLink>
       <RouterLink
         :to="playersLink"
         :class="{ current: inPlayers }"
@@ -181,6 +192,13 @@ async function signOut() {
     <div v-if="auth.user && menuOpen" id="mobile-menu" class="mobile-menu mobile-only">
       <nav class="mobile-nav" aria-label="Main">
         <RouterLink to="/leagues">My leagues</RouterLink>
+        <RouterLink
+          :to="rulesLink"
+          :class="{ current: inRules }"
+          :aria-current="inRules ? 'page' : undefined"
+        >
+          Rules
+        </RouterLink>
         <RouterLink
           :to="playersLink"
           :class="{ current: inPlayers }"

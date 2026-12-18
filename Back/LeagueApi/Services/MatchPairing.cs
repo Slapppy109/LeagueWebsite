@@ -22,8 +22,9 @@ namespace LeagueApi.Services;
 /// <item>Closing: from the round before the first Swiss round on, games still open at the round's deadline close by
 /// themselves: an entered result is confirmed as entered; a game nobody entered is cancelled as not played (no
 /// points, no Elo). Disputed games stay open until a manager settles them, and hold up the next Swiss round.</item>
-/// <item>Players: the league's members whose account isn't deleted. Someone who joins later has no games in rounds
-/// already drawn (they show as a bye); deleting an account cancels its unplayed games, so their opponents get a bye.</item>
+/// <item>Players: the league's members whose account isn't deleted. Someone who joins during round robin has the rounds
+/// that haven't started drawn again with them in (RedrawForNewMemberAsync); a later joiner sits out rounds already
+/// under way. Deleting an account cancels its unplayed games, so their opponents get a bye.</item>
 /// <item>Rounds: the PhaseRounds rows of phases that haven't finished, after the last round that already has a game,
 /// skipping empty rounds whose deadline has passed. Games drawn ahead stay hidden on the Matches page, and reach the
 /// bell (RoundStartNotices), when their round comes up.</item>
@@ -126,6 +127,47 @@ public class MatchPairing(LeagueDbContext db, MatchWorkflow workflow, ILogger<Ma
 
         if (s.League.Status == LeagueStatus.Active) await SyncLeagueAsync(leagueId, ct);
         return StepResult.Success;
+    }
+
+    /// <summary>
+    /// Someone joined the league. While round robin still has rounds to come, those that haven't started are taken
+    /// back and drawn again with the newcomer in, so they get games instead of a bye every round. Swiss rounds are left
+    /// alone (a newcomer is in the next Swiss pairing anyway), and so is a plan where a round that hasn't started
+    /// already has a result. Call after the join is saved; a failure is logged, never thrown, since the join stands.
+    /// Returns the games drawn.
+    /// </summary>
+    public async Task<int> RedrawForNewMemberAsync(int leagueId, CancellationToken ct)
+    {
+        try
+        {
+            var s = await LoadAsync(leagueId, ct);
+            if (s is null || s.League.Status != LeagueStatus.Active) return 0;
+            var redraw = RoundsToRedraw(s.Rounds, s.Started, s.SwissStart).Select(r => (r.PhaseId, r.RoundNumber)).ToHashSet();
+            var games = s.Games.Where(g => redraw.Contains((g.PhaseId, g.RoundNumber))).ToList();
+            if (games.Count == 0 || games.Any(g => g.SubmittedAt is not null || g.Status != MatchStatus.Scheduled)) return 0;
+
+            var ids = games.Select(g => g.Id).ToList();
+            await db.Matches.Where(m => ids.Contains(m.Id)).ExecuteDeleteAsync(ct);
+            var drawn = await SyncLeagueAsync(leagueId, ct);
+            logger.LogInformation("League {LeagueId}: a player joined, so {Rounds} round-robin round(s) were drawn again ({Games} games).",
+                leagueId, redraw.Count, drawn);
+            return drawn;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Redrawing league {LeagueId} after a player joined failed; the next minute's run draws any empty rounds.", leagueId);
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// The round-robin rounds a newcomer can still be drawn into: from the first round that hasn't started up to the
+    /// round before Swiss begins. Empty once every round has started or Swiss is under way.
+    /// </summary>
+    public static List<Slot> RoundsToRedraw(IReadOnlyList<Slot> rounds, Func<Slot, bool> started, int swissStart)
+    {
+        var next = rounds.FirstOrDefault(r => !started(r));
+        return next is null ? [] : rounds.Where(r => r.LeagueRound >= next.LeagueRound && r.LeagueRound < swissStart).ToList();
     }
 
     // ---------------- Every minute ----------------

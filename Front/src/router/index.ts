@@ -12,7 +12,7 @@ declare module 'vue-router' {
     /** Site admins only; everyone else is sent to the home page. */
     adminOnly?: boolean
     /** Which header section the page belongs to; 'home' is the landing page that opens your player page. */
-    section?: 'players' | 'matches' | 'home'
+    section?: 'players' | 'matches' | 'rules' | 'home'
   }
 }
 
@@ -111,11 +111,18 @@ const router = createRouter({
       component: () => import('@/views/ManageView.vue'),
     },
     {
+      // Header "Rules" link: same choice of league as "Players".
+      path: '/rules',
+      name: 'rules-home',
+      component: () => import('@/views/PlayersHomeView.vue'),
+      meta: { section: 'rules' },
+    },
+    {
       // A league's current rules, as its manager published them on the Manage page.
       path: '/leagues/:leagueId(\\d+)/rules',
       name: 'rules',
       component: () => import('@/views/RulesView.vue'),
-      meta: { section: 'matches' },
+      meta: { section: 'rules' },
     },
   ],
 })

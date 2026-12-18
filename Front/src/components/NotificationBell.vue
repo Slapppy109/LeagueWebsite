@@ -54,8 +54,10 @@ function close(returnFocus = false) {
   if (returnFocus) button.value?.focus()
 }
 
+// composedPath, not contains(target): a button that swaps itself out (Dispute, Decline, Cancel) is gone from the
+// panel by the time the click reaches the document, which would read as a click outside.
 function onDocumentClick(event: MouseEvent) {
-  if (open.value && root.value && !root.value.contains(event.target as Node)) close()
+  if (open.value && root.value && !event.composedPath().includes(root.value)) close()
 }
 
 // Escape closes it even when focus has left the panel (e.g. the clicked item was removed).
