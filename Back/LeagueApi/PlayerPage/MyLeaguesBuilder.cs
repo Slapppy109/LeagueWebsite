@@ -20,7 +20,7 @@ public static class MyLeaguesBuilder
             summary.Rank, summary.PlayerCount, summary.Elo, summary.EloChangeThisPhase,
             summary.LeaguePoints, summary.Record,
             next is null ? null : new MyNextUp(next.MatchId, next.OpponentId, next.OpponentName, next.OpponentFaction, next.OpponentDisposition),
-            resultToConfirm, d.League.UsesPhases, PlayerPageBuilder.CurrentRound(d));
+            resultToConfirm, d.League.UsesPhases, PlayerPageBuilder.CurrentRound(d), PlayerPageBuilder.NextRoundStartsOn(d));
     }
 
     public static MyArchivedLeague Archived(PlayerPageData d, int playerId)

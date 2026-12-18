@@ -12,7 +12,8 @@ public record MyManagedLeague(
     int? PhaseNumber, int PhaseCount, int? PointsLimit,
     DateOnly? StartDate, DateOnly? EndDate, int PlayerCount, bool UsesPhases);
 
-/// <summary>NextUp is null when the player has no scheduled game in the active phase ("Not paired yet").</summary>
+/// <summary>NextUp is null when the player has no scheduled game in the active phase ("Not paired yet"); the card then
+/// shows NextRoundStartsOn, the start date of the league's next round that hasn't started.</summary>
 public record MyNextUp(int MatchId, int OpponentId, string OpponentName, string? OpponentFaction, ForceDisposition? OpponentDisposition);
 
 public record MyActiveLeague(
@@ -20,7 +21,8 @@ public record MyActiveLeague(
     int? PhaseNumber, int PhaseCount, int? PointsLimit, DateOnly? StartDate,
     int Rank, int PlayerCount, double Elo, double EloChangeThisPhase,
     LeaguePointsBreakdown LeaguePoints, PlayerRecord Record,
-    MyNextUp? NextUp, bool ResultToConfirm, bool UsesPhases, RoundInfo? CurrentRound);
+    MyNextUp? NextUp, bool ResultToConfirm, bool UsesPhases, RoundInfo? CurrentRound,
+    DateOnly? NextRoundStartsOn);
 
 /// <summary>Final standing in a finished league. IsChampion = the player finished first.</summary>
 public record MyArchivedLeague(

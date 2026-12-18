@@ -34,6 +34,22 @@ public static class PlayerPageBuilder
         return new RoundInfo(round.RoundNumber, rounds.Count, round.StartsOn, round.PlayBy);
     }
 
+    /// <summary>
+    /// The start date of the league's next round that hasn't started yet, in any phase (rounds in league order), for
+    /// My leagues' "Next up" when you aren't paired. Null when every round has started or the next has no start date.
+    /// </summary>
+    public static DateOnly? NextRoundStartsOn(PlayerPageData d, DateTime? nowUtc = null)
+    {
+        var now = nowUtc ?? DateTime.UtcNow;
+        var phaseNumbers = d.Phases.ToDictionary(p => p.Id, p => p.PhaseNumber);
+        return d.Rounds
+            .Where(r => phaseNumbers.ContainsKey(r.PhaseId) && (r.StartsOn is not null || r.PlayBy is not null))
+            .Where(r => now < Services.RoundStartNotices.StartOf(r.StartsOn, r.PlayBy, d.League.RoundLengthDays, DateTime.MaxValue))
+            .OrderBy(r => phaseNumbers[r.PhaseId]).ThenBy(r => r.RoundNumber)
+            .Select(r => r.StartsOn)
+            .FirstOrDefault();
+    }
+
     public static List<PlayerListItem> Players(PlayerPageData d, int? viewerId) =>
         d.Members
             .Select(m =>

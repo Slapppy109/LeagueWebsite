@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import * as api from '@/api/client'
-import { dateRange, dayOnly, initials, relativeDay, shortDate } from '@/utils/format'
+import { dateRange, dayOnly, initials, longDay, relativeDay, shortDate } from '@/utils/format'
 import PageSkeleton from '@/components/PageSkeleton.vue'
 
 // Site admins only (the router sends everyone else home; the API checks again).
@@ -54,12 +54,11 @@ const leagueSummary = computed(() => {
   const count = (s: api.LeagueStatus) => leagues.value.filter((l) => l.status === s).length
   return `${count('Active')} running · ${count('Draft')} starting soon · ${count('Finished')} finished`
 })
+// Every league as start – end. Leagues made with the Create league form know their end (the last round's last day);
+// ones set up by hand may not.
 function leagueDates(l: api.AdminLeague) {
-  if (l.status === 'Finished') return dateRange(l.startDate, l.endDate)
   if (!l.startDate) return 'No start date'
-  const start = `${l.status === 'Draft' ? 'Starts' : 'Started'} ${dayOnly(l.startDate)}`
-  // Leagues made with the Create league form know their end (the last round's last day).
-  return l.endDate ? `${start} · ends ${dayOnly(l.endDate)}` : start
+  return l.endDate ? dateRange(l.startDate, l.endDate) : `${longDay(l.startDate)} – no end date`
 }
 const managersText = (l: api.AdminLeague) =>
   l.managers.length ? l.managers.join(', ') : 'No manager'

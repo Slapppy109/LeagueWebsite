@@ -113,9 +113,9 @@ const playerLink = (p: api.PlayerListItem) => ({
                 <th class="num rank">#</th>
                 <th>Player</th>
                 <th>Faction</th>
-                <th class="num">Elo</th>
                 <th class="num">League points</th>
                 <th class="num">{{ recordLabel(showDraws) }}</th>
+                <th class="num">Elo</th>
               </tr>
             </thead>
             <tbody>
@@ -135,11 +135,11 @@ const playerLink = (p: api.PlayerListItem) => ({
                 <td class="muted">
                   {{ armyLine(p.faction, p.forceDisposition) || 'No roster yet' }}
                 </td>
-                <td class="num">{{ elo(p.elo) }}</td>
                 <td class="num">
                   <strong>{{ p.leaguePoints }}</strong>
                 </td>
                 <td class="num">{{ record(p) }}</td>
+                <td class="num">{{ elo(p.elo) }}</td>
               </tr>
             </tbody>
           </table>

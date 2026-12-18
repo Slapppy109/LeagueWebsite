@@ -186,6 +186,8 @@ The API then draws the whole schedule:
   Such a league has no painting: its phase gets `MaxPaintPoints` 0, nobody is asked for a before photo, the painting
   endpoint returns `[]` and uploads are refused (409). Pages follow it by round instead: `LeagueDetail` and
   `MyActiveLeague` carry `currentRound` (the active phase's first round whose `PlayBy` hasn't passed, else its last).
+  `MyActiveLeague` also carries `nextRoundStartsOn`: the start date of the league's next round that hasn't started yet,
+  in any phase (null when none is left or it has no start date); My leagues shows it when you aren't paired.
 
 Dates and times follow one rule everywhere: the API stores and returns UTC, and the site shows them in the viewer's own
 time zone.

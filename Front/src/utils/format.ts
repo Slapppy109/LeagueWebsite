@@ -82,6 +82,11 @@ export function dayOnly(value: string | null | undefined): string {
   return value ? dateOnlyFormat.format(new Date(`${value}T00:00:00Z`)) : '—'
 }
 
+/** A date-only value with its year: "Sep 1, 2026" */
+export function longDay(value: string | null | undefined): string {
+  return value ? longDayFormat.format(new Date(`${value}T00:00:00Z`)) : '—'
+}
+
 /** Two date-only values → "Jun 1 – Sep 14, 2026" (year shown once when both are in the same year). */
 export function dateRange(start: string | null, end: string | null): string {
   if (!start && !end) return '—'

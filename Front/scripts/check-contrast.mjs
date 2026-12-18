@@ -78,6 +78,7 @@ const pairs = [
   ['stat-rank-label', 'stat-rank-bg', TEXT],
   ['stat-rank-value', 'stat-rank-bg', TEXT],
   ['stat-rank-sub', 'stat-rank-bg', TEXT],
+  ['stat-rank-border', 'surface', UI],
   ['stat-points-text', 'stat-points-bg', TEXT],
   ['inverse-text', 'inverse-bg', TEXT],
   ['inverse-muted', 'inverse-bg', TEXT],

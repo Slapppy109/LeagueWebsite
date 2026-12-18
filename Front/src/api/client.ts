@@ -744,6 +744,8 @@ export interface MyActiveLeague {
   /** False: a league of rounds only. */
   usesPhases: boolean
   currentRound: RoundInfo | null
+  /** Start date of the next round that hasn't started (any phase); shown when you aren't paired. */
+  nextRoundStartsOn: string | null
 }
 
 export interface MyArchivedLeague {

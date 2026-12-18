@@ -206,6 +206,7 @@ h1 {
    versions come from palette.css (--stat-rank-*, --stat-points-*). */
 .stat-rank {
   background: var(--stat-rank-bg);
+  box-shadow: inset 0 0 0 1px var(--stat-rank-border);
 }
 
 .stat-rank dt {

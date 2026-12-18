@@ -54,7 +54,11 @@ watch(
   { immediate: true },
 )
 
-const blocks = computed(() => parseRules(rules.value?.markdown ?? ''))
+// The file's own title ("# Tuesday Night Crusade rules") repeats the page title, so a "# " heading on the first line
+// is left out of the text and the section list.
+const blocks = computed(() =>
+  parseRules((rules.value?.markdown ?? '').replace(/^\s*#[ \t]+[^\n]*/, '')),
+)
 const anchors = computed(() => headingAnchors(blocks.value))
 const sections = computed(() =>
   [...anchors.value].map(([i, id]) => ({

@@ -14,8 +14,8 @@ const themeLabel = computed(
   () => ({ system: 'Auto', light: 'Light', dark: 'Dark' })[theme.mode.value],
 )
 const route = useRoute()
-/** Players list and player pages all light up the header's "Players" link. */
-const inPlayers = computed(() => route.meta.section === 'players')
+/** The Players list lights up the header's "Players" link; a single player's page doesn't. */
+const inPlayers = computed(() => route.meta.section === 'players' && route.name !== 'player')
 const inMatches = computed(() => route.meta.section === 'matches')
 const inRules = computed(() => route.meta.section === 'rules')
 // Players / Matches / Rules open the selected league when you're in it (site admins: any league, since they manage them

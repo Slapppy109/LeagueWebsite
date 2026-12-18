@@ -178,10 +178,15 @@ function phaseLine(
   > & { currentRound?: MyActiveLeague['currentRound'] },
 ) {
   const parts: string[] = []
-  // A league without phases has one, which isn't shown: the round and its points limit.
+  // A league without phases has one, which isn't shown: the round and its points limit. Both kinds show the round
+  // and its play-by date when there is one.
   if (l.phaseNumber && !l.usesPhases && l.currentRound)
     parts.push(`${roundLine(l.currentRound)} · ${l.pointsLimit} pts`)
   else if (l.phaseNumber && !l.usesPhases) parts.push(`${l.pointsLimit} pts`)
+  else if (l.phaseNumber && l.currentRound)
+    parts.push(
+      `Phase ${l.phaseNumber} of ${l.phaseCount} · ${roundLine(l.currentRound)} · ${l.pointsLimit} pts`,
+    )
   else if (l.phaseNumber)
     parts.push(`Phase ${l.phaseNumber} of ${l.phaseCount} · ${l.pointsLimit} pts`)
   else parts.push(l.status === 'Draft' ? 'Not started yet' : 'Between phases')
@@ -313,6 +318,9 @@ const playerLink = (leagueId: number, playerId: number, tab?: string, hash?: str
                     {{ armyLine(l.nextUp.opponentFaction, l.nextUp.opponentDisposition) }}</template
                   >
                 </strong>
+                <strong v-else-if="l.nextRoundStartsOn"
+                  >Next round starts {{ dayOnly(l.nextRoundStartsOn) }}</strong
+                >
                 <strong v-else>Not paired yet</strong>
               </span>
               <RouterLink
@@ -683,6 +691,8 @@ h1 {
 }
 
 .title-block {
+  /* Takes the room the pills leave, so a long line wraps under the name instead of pushing the pills down. */
+  flex: 1 1 14rem;
   min-width: 0;
 }
 
@@ -708,6 +718,7 @@ h3 a:hover {
 
 .pills {
   display: flex;
+  flex: none;
   gap: 0.4rem;
 }
 
@@ -1004,6 +1015,7 @@ h3 a:hover {
   /* As in the phone mockup: rank in a dark tile, points in a tinted one, like the player card. */
   .stat:nth-child(1) {
     background: var(--stat-rank-bg);
+    box-shadow: inset 0 0 0 1px var(--stat-rank-border);
   }
 
   .stat:nth-child(1) dt {

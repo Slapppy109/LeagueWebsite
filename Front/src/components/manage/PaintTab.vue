@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import * as api from '@/api/client'
 import PageSkeleton from '@/components/PageSkeleton.vue'
@@ -73,6 +73,22 @@ const status = (r: (typeof rows.value)[number]) =>
   })[r.state]
 
 const photoUrl = (id: string) => `/api/photos/${id}`
+
+// Clicking a thumbnail opens both photos large, side by side, to score from. Clicking outside, Esc or Close shuts
+// it, and focus goes back to the thumbnail.
+const viewing = ref<api.ManagePaintRow | null>(null)
+const viewerClose = ref<HTMLButtonElement | null>(null)
+let opener: HTMLElement | null = null
+async function view(r: api.ManagePaintRow, e: MouseEvent) {
+  opener = e.currentTarget as HTMLElement
+  viewing.value = r
+  await nextTick()
+  viewerClose.value?.focus()
+}
+function closeViewer() {
+  viewing.value = null
+  opener?.focus()
+}
 const points = computed(() => Array.from({ length: (data.value?.phase.maxPaintPoints ?? 0) + 1 }, (_, i) => i))
 const upcoming = computed(() => data.value?.phase.status === 'Upcoming')
 
@@ -138,21 +154,20 @@ async function award(r: api.ManagePaintRow) {
 
           <div class="photos">
             <template v-for="side in ['before', 'after'] as const" :key="side">
-              <a
+              <button
                 v-if="side === 'before' ? r.beforePhotoId : r.afterPhotoId"
+                type="button"
                 class="photo"
-                :href="photoUrl((side === 'before' ? r.beforePhotoId : r.afterPhotoId)!)"
-                target="_blank"
-                rel="noopener"
+                @click="view(r, $event)"
               >
                 <img
                   :src="photoUrl((side === 'before' ? r.beforePhotoId : r.afterPhotoId)!)"
-                  :alt="`${r.displayName}: ${side} photo (opens full size)`"
+                  :alt="`${r.displayName}: ${side} photo (opens larger)`"
                   loading="lazy"
                   width="64"
                   height="48"
                 />
-              </a>
+              </button>
               <span v-else class="photo missing">No {{ side }}</span>
             </template>
           </div>
@@ -188,6 +203,26 @@ async function award(r: api.ManagePaintRow) {
         </li>
       </ul>
     </template>
+
+    <div v-if="viewing" class="dialog-backdrop" @click.self="closeViewer" @keydown.esc="closeViewer">
+      <div class="dialog photo-viewer" role="dialog" aria-modal="true" aria-labelledby="viewer-title">
+        <div class="viewer-head">
+          <h2 id="viewer-title">{{ viewing.displayName }} · {{ data?.phase.name }}</h2>
+          <button ref="viewerClose" type="button" class="btn" @click="closeViewer">Close</button>
+        </div>
+        <div class="viewer-photos">
+          <figure v-for="side in ['before', 'after'] as const" :key="side">
+            <img
+              v-if="side === 'before' ? viewing.beforePhotoId : viewing.afterPhotoId"
+              :src="photoUrl((side === 'before' ? viewing.beforePhotoId : viewing.afterPhotoId)!)"
+              :alt="`${viewing.displayName}: ${side} photo`"
+            />
+            <span v-else class="viewer-missing">No {{ side }} photo yet</span>
+            <figcaption>{{ side === 'before' ? 'Before' : 'After' }}</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -248,6 +283,11 @@ async function award(r: api.ManagePaintRow) {
   text-align: center;
 }
 
+.photos button.photo {
+  padding: 0;
+  cursor: zoom-in;
+}
+
 .photo img {
   width: 100%;
   height: 100%;
@@ -293,6 +333,59 @@ async function award(r: api.ManagePaintRow) {
   grid-column: 1 / -1;
 }
 
+.photo-viewer {
+  max-width: 64rem;
+}
+
+.viewer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.viewer-head h2 {
+  margin: 0;
+}
+
+.viewer-photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.viewer-photos figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.viewer-photos img {
+  width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--surface-sunken);
+}
+
+.viewer-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 12rem;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 8px;
+  color: var(--text-muted);
+}
+
+.viewer-photos figcaption {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 @media (max-width: 720px) {
   .paint-list li {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -322,6 +415,14 @@ async function award(r: api.ManagePaintRow) {
   .photo {
     width: 4.5rem;
     height: 3.4rem;
+  }
+
+  .viewer-photos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .viewer-photos img {
+    max-height: 36vh;
   }
 }
 </style>

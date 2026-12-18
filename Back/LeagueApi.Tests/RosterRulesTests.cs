@@ -109,7 +109,7 @@ public class RosterRulesTests
         var result = Evaluate(Phase(), Roster(), Confirmed(1, 0, Them));
 
         Assert.True(result.CanEdit);
-        Assert.Equal("Your last game was a loss.", result.Reason);
+        Assert.Equal("Losing Roster", result.Reason);
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public class RosterRulesTests
         var result = Evaluate(Phase(), Roster(), Confirmed(1, 0, Me), Confirmed(2, 3, Them));
 
         Assert.True(result.CanEdit);
-        Assert.Equal("Your last game was a loss.", result.Reason);
+        Assert.Equal("Losing Roster", result.Reason);
     }
 
     [Fact]
@@ -159,6 +159,6 @@ public class RosterRulesTests
         var result = Evaluate(Phase(), Roster(), Confirmed(2, 0, Them), notMine);
 
         Assert.True(result.CanEdit);
-        Assert.Equal("Your last game was a loss.", result.Reason);
+        Assert.Equal("Losing Roster", result.Reason);
     }
 }

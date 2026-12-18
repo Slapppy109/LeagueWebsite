@@ -17,7 +17,6 @@ const route = useRoute()
 const NO_LEAGUE = 0 // admins can invite someone without putting them in a league
 const EXPIRY_CHOICES = [3, 7, 14, 30]
 const FILTERS = ['All', 'Waiting', 'Joined', 'Expired'] as const
-const TOTALS = ['Waiting', 'Joined', 'Expired'] as const
 type Filter = (typeof FILTERS)[number]
 const LABEL: Record<api.InviteStatus, string> = {
   Pending: 'Waiting',
@@ -41,7 +40,8 @@ const loadError = ref('')
 
 // ---- Which league ----
 // Chosen with the site's league selector, limited to the leagues you can invite to (admins: every league, plus "No
-// league"). ?league= in the address wins; otherwise the latest active league you're part of that you can invite to.
+// league"). ?league= in the address wins; then the league selected elsewhere on the site (stores/league.ts) if you can
+// invite to it; otherwise the latest active league you're part of that you can invite to.
 const mine = ref<api.MyLeagues | null>(null)
 const allowedIds = computed(() => options.value?.leagues.map((l) => l.id) ?? [])
 const noLeagueChoice = computed(() =>
@@ -76,7 +76,7 @@ const leagueId = computed(() => {
     if (allowedIds.value.includes(asked)) return asked
     if (asked === NO_LEAGUE && options.value?.canInviteWithoutLeague) return NO_LEAGUE
   }
-  return defaultLeagueId.value
+  return leagueStore.pick(allowedIds.value) ?? defaultLeagueId.value
 })
 const isManagerHere = computed(
   () => !!auth.user?.leagues.some((l) => l.leagueId === leagueId.value && l.role === 'Manager'),
@@ -466,17 +466,10 @@ async function confirmDialog() {
           </div>
         </section>
 
-        <!-- Totals, as in the mockup. Expired also counts revoked and declined invites, like the filter. -->
-        <dl class="totals">
-          <div v-for="f in TOTALS" :key="f" class="total">
-            <dt>{{ f }}</dt>
-            <dd>{{ countFor(f) }}</dd>
-          </div>
-        </dl>
-
         <section class="card list-card" aria-labelledby="list-title">
           <div class="list-head">
             <h2 id="list-title">Invites</h2>
+            <!-- Each filter shows its count. Expired also counts revoked and declined invites. -->
             <div class="segmented" role="group" aria-label="Show">
               <button
                 v-for="f in FILTERS"
@@ -485,7 +478,7 @@ async function confirmDialog() {
                 :aria-pressed="filter === f"
                 @click="filter = f"
               >
-                {{ f }}
+                {{ f }} <span class="count">{{ countFor(f) }}</span>
               </button>
             </div>
           </div>
@@ -735,33 +728,18 @@ h2 {
   }
 }
 
-/* Waiting / Joined / Expired totals above the list. */
-.totals {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.5rem;
-  margin: 0;
-}
-
-.total {
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-}
-
-.total dt {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
-}
-
-.total dd {
-  margin: 0;
-  font-size: 1.4rem;
-  font-weight: 700;
+/* The count beside each filter's name. */
+.segmented .count {
+  margin-left: 0.2rem;
   font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+/* Phones: the four filters with their counts fit on one line. */
+@media (max-width: 480px) {
+  .list-head .segmented button {
+    padding: 0 0.5rem;
+  }
 }
 
 .form-field select {

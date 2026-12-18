@@ -16,16 +16,23 @@ const emit = defineEmits<{ roster: [side: MatchSide] }>()
 
 const sides = computed(() => [props.match.player1, props.match.player2])
 const hasResult = computed(() => props.match.state !== 'NotPlayed')
-// The current round only shows a score once it's confirmed; the history shows any result entered.
+// The current round shows a score once it's confirmed, and a disputed game's recorded score; the history shows any
+// result entered.
+const disputed = computed(() => props.match.state === 'Disputed')
 const showScore = computed(() =>
-  props.current ? props.match.state === 'Confirmed' : hasResult.value,
+  props.current ? props.match.state === 'Confirmed' || disputed.value : hasResult.value,
 )
 const isDraw = computed(
   () => hasResult.value && !props.match.noShow && props.match.winnerId === null,
 )
-const won = (s: MatchSide) => hasResult.value && props.match.winnerId === s.playerId
+// A disputed score isn't settled, so nobody is marked as the winner yet.
+const won = (s: MatchSide) =>
+  hasResult.value && !disputed.value && props.match.winnerId === s.playerId
 const lost = (s: MatchSide) =>
-  hasResult.value && props.match.winnerId !== null && props.match.winnerId !== s.playerId
+  hasResult.value &&
+  !disputed.value &&
+  props.match.winnerId !== null &&
+  props.match.winnerId !== s.playerId
 const army = (s: MatchSide) => armyLine(s.faction, s.forceDisposition)
 const playerLink = (s: MatchSide) => ({
   name: 'player',
@@ -34,7 +41,7 @@ const playerLink = (s: MatchSide) => ({
 
 const scoreLabel = computed(() => (props.match.noShow ? 'No-show' : isDraw.value ? 'Draw' : 'VP'))
 
-/** Where the result stands, written for the person looking at it. */
+/** Where the result stands, written for the person looking at it. A confirmed game needs none: the score says it. */
 const status = computed(() => {
   const m = props.match
   const by = sides.value.find((s) => s.playerId === m.submittedById)
@@ -44,11 +51,8 @@ const status = computed(() => {
       return { text: 'Not played yet', kind: 'todo' }
     case 'Disputed':
       return { text: 'Disputed · the league manager will settle it', kind: 'todo' }
-    case 'Confirmed': {
-      const winner = sides.value.find((s) => s.playerId === m.winnerId)
-      const text = winner ? `${winner.isMe ? 'You' : winner.displayName} won` : 'Draw'
-      return { text: `Confirmed · ${text}`, kind: 'done' }
-    }
+    case 'Confirmed':
+      return null
     default: {
       const waiting = other.isMe
         ? 'waiting for you to confirm'
@@ -73,11 +77,16 @@ const meta = computed(() => {
 
 <template>
   <li class="match" :class="{ mine: match.isMine }">
-    <div class="match-top">
+    <div
+      v-if="match.isMine || (current ? status : meta) || match.battleReportUrl"
+      class="match-top"
+    >
       <div class="tags">
         <span v-if="match.isMine" class="kicker">Your match</span>
-        <span v-if="current" class="pill" :class="`status-${status.kind}`">{{ status.text }}</span>
-        <span v-else-if="meta" class="muted small">{{ meta }}</span>
+        <span v-if="current && status" class="pill" :class="`status-${status.kind}`">{{
+          status.text
+        }}</span>
+        <span v-else-if="!current && meta" class="muted small">{{ meta }}</span>
       </div>
       <a
         v-if="match.battleReportUrl"
@@ -193,11 +202,6 @@ const meta = computed(() => {
 .status-wait {
   background: var(--status-active-bg);
   color: var(--status-active-text);
-}
-
-.status-done {
-  background: var(--tone-good-bg);
-  color: var(--tone-good-text);
 }
 
 .sides {

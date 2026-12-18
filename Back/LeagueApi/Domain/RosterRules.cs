@@ -45,6 +45,6 @@ public static class RosterRules
             return new(true, "Your last game was a draw.");
         return last.WinnerId == playerId
             ? new(false, "Your last game was a win.")
-            : new(true, "Your last game was a loss.");
+            : new(true, "Losing Roster");
     }
 }

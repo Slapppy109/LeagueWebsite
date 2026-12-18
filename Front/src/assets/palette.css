@@ -172,6 +172,7 @@
   --stat-rank-label: var(--inverse-muted);
   --stat-rank-value: var(--inverse-text);
   --stat-rank-sub: var(--inverse-accent);
+  --stat-rank-border: var(--stat-rank-bg); /* no visible ring in the light theme */
   --stat-points-bg: var(--martian-100);
   --stat-points-text: var(--martian-800);
 
@@ -299,11 +300,13 @@
   --trend-up: var(--sea-300);
   --trend-down: var(--rust-300);
 
-  /* Rank tile turns light (inverse), so it still stands apart from the league points tile. */
-  --stat-rank-bg: var(--inverse-bg);
-  --stat-rank-label: var(--inverse-muted);
-  --stat-rank-value: var(--inverse-text);
-  --stat-rank-sub: var(--inverse-accent);
+  /* Rank tile stays dark: a raised warm grey with a rust ring (like the header's rust line), so it stands apart from
+     the other tiles (--bg) and the league points tile without being the brightest thing on the page. */
+  --stat-rank-bg: var(--night-600);
+  --stat-rank-label: var(--mud-200);
+  --stat-rank-value: #ffffff;
+  --stat-rank-sub: var(--martian-300);
+  --stat-rank-border: var(--rust-400);
   --stat-points-bg: var(--martian-900);
   --stat-points-text: var(--martian-200);
 

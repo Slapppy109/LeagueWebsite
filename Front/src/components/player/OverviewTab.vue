@@ -23,13 +23,6 @@ const matchesById = computed(
 const glance = computed(() => props.summary.atAGlance)
 const rosterLabel = computed(() => (glance.value.roster.canEdit ? 'Unlocked' : 'Locked'))
 const phaseName = computed(() => props.summary.currentPhase?.name)
-
-/** The letter in the phone list's result circle: W, L, D, W* for a win by default, or … while unconfirmed. */
-function resultLetter(m: MatchRow): string {
-  if (m.status === 'AwaitingConfirmation' || m.status === 'Disputed') return '…'
-  if (m.noShow) return m.result === 'W' ? 'W*' : 'L'
-  return m.result
-}
 </script>
 
 <template>
@@ -60,7 +53,7 @@ function resultLetter(m: MatchRow): string {
           <button
             v-if="allRows.length"
             type="button"
-            class="link-button"
+            class="link-button hit"
             @click="emit('showMatches')"
           >
             <span class="wide-note">All {{ allRows.length }} matches</span
@@ -68,12 +61,9 @@ function resultLetter(m: MatchRow): string {
           </button>
         </div>
         <p v-if="!recent.length" class="muted">No games yet.</p>
-        <!-- Phones: one line per game with the result as a letter, as in the phone mockup. -->
+        <!-- Phones: one line per game, with the same result chip as the desktop table. -->
         <ul v-if="recent.length" class="recent-phone">
           <li v-for="m in recent" :key="m.matchId">
-            <span class="result-dot" :class="rowLabel(m).pill" :title="rowLabel(m).text">{{
-              resultLetter(m)
-            }}</span>
             <span class="middle">
               <RouterLink
                 class="opp hit"
@@ -88,13 +78,11 @@ function resultLetter(m: MatchRow): string {
               >
             </span>
             <span class="right">
+              <span class="pill" :class="rowLabel(m).pill">{{ rowLabel(m).text }}</span>
               <span
                 class="elo"
                 :class="m.eloDelta == null ? 'muted' : m.eloDelta >= 0 ? 'up' : 'down'"
                 >{{ m.eloDelta == null ? '—' : eloChange(m.eloDelta) }}</span
-              >
-              <span v-if="m.leaguePoints != null" class="muted small"
-                >+{{ m.leaguePoints }} LP</span
               >
             </span>
           </li>
@@ -337,18 +325,6 @@ function resultLetter(m: MatchRow): string {
   border-top: 1px solid var(--border);
 }
 
-.result-dot {
-  width: 2.25rem;
-  height: 2.25rem;
-  flex-shrink: 0;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-
 .recent-phone .middle {
   flex: 1;
   min-width: 0;
@@ -369,6 +345,7 @@ function resultLetter(m: MatchRow): string {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  gap: 0.25rem;
   text-align: right;
 }
 

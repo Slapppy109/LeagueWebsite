@@ -46,6 +46,33 @@ public class PlayerPageBuilderTests
     private static readonly List<PhaseRound> ThreeRounds =
         [Round(11, 1, Utc(12, 19)), Round(11, 2, Utc(12, 26)), Round(11, 3, new DateTime(2027, 1, 2, 4, 59, 0, DateTimeKind.Utc))];
 
+    // ---------------------------------------------------------------- next round's start (My leagues, not paired)
+
+    [Fact]
+    public void Next_round_is_the_first_that_has_not_started()
+    {
+        var d = Data(false, [Phase(11, 1, PhaseStatus.Active)], ThreeRounds);
+
+        Assert.Equal(new DateOnly(2026, 12, 26), PlayerPageBuilder.NextRoundStartsOn(d, Utc(12, 20)));
+    }
+
+    [Fact]
+    public void Next_round_can_be_in_the_next_phase()
+    {
+        var d = Data(true, [Phase(11, 1, PhaseStatus.Active), Phase(12, 2, PhaseStatus.Upcoming)],
+            [Round(12, 1, new DateTime(2027, 1, 9, 4, 59, 0, DateTimeKind.Utc)), .. ThreeRounds]);
+
+        Assert.Equal(new DateOnly(2027, 1, 2), PlayerPageBuilder.NextRoundStartsOn(d, new DateTime(2026, 12, 27, 0, 0, 0, DateTimeKind.Utc)));
+    }
+
+    [Fact]
+    public void No_next_round_once_every_round_has_started()
+    {
+        var d = Data(false, [Phase(11, 1, PhaseStatus.Active)], ThreeRounds);
+
+        Assert.Null(PlayerPageBuilder.NextRoundStartsOn(d, new DateTime(2026, 12, 27, 0, 0, 0, DateTimeKind.Utc)));
+    }
+
     [Fact]
     public void No_round_without_an_active_phase()
     {
