@@ -28,7 +28,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
       items.value = list.items
       error.value = ''
     } catch (e) {
-      error.value = e instanceof api.ApiError ? e.message : 'Could not load notifications.'
+      error.value = api.errorMessage(e, 'Could not load notifications.')
     } finally {
       loaded.value = true
     }

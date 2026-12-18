@@ -91,6 +91,7 @@ async function load(showSpinner = true) {
   }
 }
 
+// Load the page for the league and player in the address, and again when either changes (another player's link).
 watch([leagueId, playerId], () => load(), { immediate: true })
 // A result confirmed or disputed from the bell changes Elo, points and the match list.
 watch(

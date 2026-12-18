@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onWatcherCleanup, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { RouterLink, useRoute } from 'vue-router'
 import * as api from '@/api/client'
 import LeagueSelector from '@/components/LeagueSelector.vue'
 import PageSkeleton from '@/components/PageSkeleton.vue'
 import RulesText from '@/components/RulesText.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useLeagueStore } from '@/stores/league'
 import { leagueSubLine, shortDate } from '@/utils/format'
 import { headingAnchors, parseRules } from '@/utils/markdown'
 
@@ -19,36 +21,42 @@ const leagueId = computed(() => Number(route.params.leagueId))
 const league = ref<api.LeagueDetail | null>(null)
 const rules = ref<api.RulesVersion | null>(null)
 const players = ref<api.PlayerListItem[]>([])
-const mine = ref<api.MyLeagues>({ active: [], archived: [], managed: [] })
+const leagueStore = useLeagueStore()
+const { mine } = storeToRefs(leagueStore)
 const loading = ref(true)
 const error = ref('')
 // Phones: the section list folds into the bar.
 const sectionsOpen = ref(false)
 
+// Load the league's rules (and its players, for who to ask) whenever the league in the address changes.
 watch(
   leagueId,
   async (id) => {
+    // A newer league picked while this one loaded: its answer is dropped.
+    let stale = false
+    onWatcherCleanup(() => (stale = true))
     loading.value = true
     error.value = ''
     sectionsOpen.value = false
     try {
-      const [lg, r, ps, my] = await Promise.all([
+      const [lg, r, ps] = await Promise.all([
         api.getLeague(id),
         api.getRules(id),
         api.getPlayers(id),
-        api.getMyLeagues(),
+        leagueStore.loadMine(),
       ])
+      if (stale) return
       league.value = lg
       rules.value = r ?? null
       players.value = ps
-      mine.value = my
     } catch (e) {
+      if (stale) return
       error.value =
         e instanceof api.ApiError && e.status === 404
           ? 'League not found.'
           : 'Could not load the rules.'
     } finally {
-      loading.value = false
+      if (!stale) loading.value = false
     }
   },
   { immediate: true },
@@ -116,7 +124,7 @@ function toTop() {
         </p>
       </div>
       <LeagueSelector
-        v-if="league"
+        v-if="league && mine"
         :mine="mine"
         :current-id="league.id"
         :current-name="league.name"

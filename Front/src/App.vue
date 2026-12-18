@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useTheme } from '@/composables/useTheme'
+import { useThemeStore } from '@/stores/theme'
 import { useAuthStore } from '@/stores/auth'
 import { useLeagueStore } from '@/stores/league'
 import { useNotificationsStore } from '@/stores/notifications'
 import NotificationBell from '@/components/NotificationBell.vue'
 
 const auth = useAuthStore()
-const theme = useTheme()
+const theme = useThemeStore()
 
-const themeLabel = computed(
-  () => ({ system: 'Auto', light: 'Light', dark: 'Dark' })[theme.mode.value],
-)
+const themeLabel = computed(() => ({ system: 'Auto', light: 'Light', dark: 'Dark' })[theme.mode])
 const route = useRoute()
 /** The Players list lights up the header's "Players" link; a single player's page doesn't. */
 const inPlayers = computed(() => route.meta.section === 'players' && route.name !== 'player')
@@ -42,8 +40,8 @@ const signInLink = computed(() =>
     : { name: 'login' },
 )
 
-// Notifications are checked while someone is signed in (every minute, see stores/notifications.ts).
 const notifications = useNotificationsStore()
+// Notifications are checked while someone is signed in (every minute, see stores/notifications.ts).
 watch(
   () => auth.isSignedIn,
   (signedIn) => (signedIn ? notifications.start() : notifications.stop()),
@@ -67,6 +65,7 @@ onMounted(() => {
   headerObserver.observe(headerEl.value)
 })
 onBeforeUnmount(() => headerObserver?.disconnect())
+// A link in the phone menu was followed: close the menu on the new page.
 watch(
   () => route.fullPath,
   () => {
@@ -123,12 +122,12 @@ async function signOut() {
         @click="theme.cycle"
       >
         <!-- Auto: half-filled circle -->
-        <svg v-if="theme.mode.value === 'system'" viewBox="0 0 16 16" aria-hidden="true">
+        <svg v-if="theme.mode === 'system'" viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5" />
           <path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor" />
         </svg>
         <!-- Light: sun -->
-        <svg v-else-if="theme.mode.value === 'light'" viewBox="0 0 16 16" aria-hidden="true">
+        <svg v-else-if="theme.mode === 'light'" viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="8" r="3" fill="currentColor" />
           <path
             d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6 13 13M3 13l1.4-1.4M11.6 4.4 13 3"

@@ -15,6 +15,11 @@ export class ApiError extends Error {
   }
 }
 
+/** The API's own error text when it sent one, else `fallback` (network errors, empty messages). */
+export function errorMessage(e: unknown, fallback: string): string {
+  return e instanceof ApiError && e.message ? e.message : fallback
+}
+
 interface ProblemDetails {
   type?: string
   title?: string
@@ -1024,6 +1029,9 @@ const managePath = (leagueId: number) => `/leagues/${leagueId}/manage`
 
 export const getManagePainting = (leagueId: number) =>
   apiGet<ManagePainting>(`${managePath(leagueId)}/painting`)
+/** Where a photo (by id, as the Manage page gets them) is served. */
+export const photoUrl = (id: string) => `/api/photos/${id}`
+
 export const awardPaintPoints = (leagueId: number, playerId: number, phaseId: number, points: number) =>
   apiPut<ManagePaintRow>(`${managePath(leagueId)}/painting/${playerId}`, { phaseId, points })
 export const getAdjustments = (leagueId: number) =>

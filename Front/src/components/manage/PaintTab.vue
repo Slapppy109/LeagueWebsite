@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import * as api from '@/api/client'
+import ModalDialog from '@/components/ModalDialog.vue'
 import PageSkeleton from '@/components/PageSkeleton.vue'
-import { deadline, shortDate } from '@/utils/format'
+import { deadline, plural, shortDate } from '@/utils/format'
 
 // Manage page, Paint points tab: every player's before and after photo for the current phase, and their score.
 // A player can be scored once both photos are in; scoring closes their uploads for the phase. Change re-scores.
@@ -26,7 +27,7 @@ async function load() {
   try {
     data.value = await api.getManagePainting(props.leagueId)
   } catch (e) {
-    error.value = e instanceof api.ApiError && e.message ? e.message : 'Could not load the paint points.'
+    error.value = api.errorMessage(e, 'Could not load the paint points.')
   } finally {
     loading.value = false
   }
@@ -59,7 +60,6 @@ const summary = computed(() =>
     .join(' · '),
 )
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const status = (r: (typeof rows.value)[number]) =>
   ({
     ready: { text: 'Ready to score', pill: 'pill-warn', note: 'Both photos are in.' },
@@ -72,23 +72,9 @@ const status = (r: (typeof rows.value)[number]) =>
     none: { text: 'No photos', pill: 'outline', note: 'No before photo yet.' },
   })[r.state]
 
-const photoUrl = (id: string) => `/api/photos/${id}`
 
-// Clicking a thumbnail opens both photos large, side by side, to score from. Clicking outside, Esc or Close shuts
-// it, and focus goes back to the thumbnail.
+// Clicking a thumbnail opens both photos large, side by side, to score from.
 const viewing = ref<api.ManagePaintRow | null>(null)
-const viewerClose = ref<HTMLButtonElement | null>(null)
-let opener: HTMLElement | null = null
-async function view(r: api.ManagePaintRow, e: MouseEvent) {
-  opener = e.currentTarget as HTMLElement
-  viewing.value = r
-  await nextTick()
-  viewerClose.value?.focus()
-}
-function closeViewer() {
-  viewing.value = null
-  opener?.focus()
-}
 const points = computed(() => Array.from({ length: (data.value?.phase.maxPaintPoints ?? 0) + 1 }, (_, i) => i))
 const upcoming = computed(() => data.value?.phase.status === 'Upcoming')
 
@@ -115,7 +101,7 @@ async function award(r: api.ManagePaintRow) {
       `${plural(pick, 'paint point', 'paint points')} for ${r.displayName}. Their uploads for this phase are now closed.`,
     )
   } catch (e) {
-    rowError.value[r.playerId] = e instanceof api.ApiError && e.message ? e.message : 'Could not save the points.'
+    rowError.value[r.playerId] = api.errorMessage(e, 'Could not save the points.')
   } finally {
     busyId.value = null
   }
@@ -158,10 +144,10 @@ async function award(r: api.ManagePaintRow) {
                 v-if="side === 'before' ? r.beforePhotoId : r.afterPhotoId"
                 type="button"
                 class="photo"
-                @click="view(r, $event)"
+                @click="viewing = r"
               >
                 <img
-                  :src="photoUrl((side === 'before' ? r.beforePhotoId : r.afterPhotoId)!)"
+                  :src="api.photoUrl((side === 'before' ? r.beforePhotoId : r.afterPhotoId)!)"
                   :alt="`${r.displayName}: ${side} photo (opens larger)`"
                   loading="lazy"
                   width="64"
@@ -204,25 +190,23 @@ async function award(r: api.ManagePaintRow) {
       </ul>
     </template>
 
-    <div v-if="viewing" class="dialog-backdrop" @click.self="closeViewer" @keydown.esc="closeViewer">
-      <div class="dialog photo-viewer" role="dialog" aria-modal="true" aria-labelledby="viewer-title">
+    <ModalDialog v-if="viewing" labelledby="viewer-title" panel-class="photo-viewer" @close="viewing = null">
         <div class="viewer-head">
           <h2 id="viewer-title">{{ viewing.displayName }} · {{ data?.phase.name }}</h2>
-          <button ref="viewerClose" type="button" class="btn" @click="closeViewer">Close</button>
+          <button type="button" class="btn" data-autofocus @click="viewing = null">Close</button>
         </div>
         <div class="viewer-photos">
           <figure v-for="side in ['before', 'after'] as const" :key="side">
             <img
               v-if="side === 'before' ? viewing.beforePhotoId : viewing.afterPhotoId"
-              :src="photoUrl((side === 'before' ? viewing.beforePhotoId : viewing.afterPhotoId)!)"
+              :src="api.photoUrl((side === 'before' ? viewing.beforePhotoId : viewing.afterPhotoId)!)"
               :alt="`${viewing.displayName}: ${side} photo`"
             />
             <span v-else class="viewer-missing">No {{ side }} photo yet</span>
             <figcaption>{{ side === 'before' ? 'Before' : 'After' }}</figcaption>
           </figure>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   </section>
 </template>
 
@@ -333,7 +317,7 @@ async function award(r: api.ManagePaintRow) {
   grid-column: 1 / -1;
 }
 
-.photo-viewer {
+:deep(.photo-viewer) {
   max-width: 64rem;
 }
 

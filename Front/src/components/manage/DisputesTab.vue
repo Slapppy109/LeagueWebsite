@@ -22,7 +22,6 @@ const message = ref('')
 const saving = ref(false)
 const actionError = ref('')
 
-const errorText = (e: unknown, fallback: string) => (e instanceof api.ApiError && e.message ? e.message : fallback)
 
 async function load() {
   loading.value = true
@@ -31,7 +30,7 @@ async function load() {
     disputes.value = await api.getDisputes(props.leagueId)
     emit('count', disputes.value.length)
   } catch (e) {
-    error.value = errorText(e, 'Could not load the disputes.')
+    error.value = api.errorMessage(e, 'Could not load the disputes.')
   } finally {
     loading.value = false
   }
@@ -156,7 +155,7 @@ async function settle() {
         (left.length ? `${left.length} ${left.length === 1 ? 'dispute is' : 'disputes are'} left.` : 'No disputes left.'),
     )
   } catch (e) {
-    actionError.value = errorText(e, 'Could not settle the dispute.')
+    actionError.value = api.errorMessage(e, 'Could not settle the dispute.')
   } finally {
     saving.value = false
   }

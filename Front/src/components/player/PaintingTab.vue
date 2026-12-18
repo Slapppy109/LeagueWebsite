@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import {
-  ApiError,
+  errorMessage,
   MAX_PHOTO_BYTES,
   uploadPaintPhoto,
   type LeagueDetail,
@@ -81,7 +81,7 @@ async function onFile(event: Event) {
     await uploadPaintPhoto(props.league.id, phaseId, slot, file)
     emit('changed')
   } catch (e) {
-    error.value = { phaseId, text: e instanceof ApiError ? e.message : 'Upload failed. Try again.' }
+    error.value = { phaseId, text: errorMessage(e, 'Upload failed. Try again.') }
   } finally {
     busy.value = false
   }

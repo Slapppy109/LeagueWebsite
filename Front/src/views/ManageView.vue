@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onWatcherCleanup, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import * as api from '@/api/client'
 import LeagueSelector from '@/components/LeagueSelector.vue'
@@ -29,7 +30,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'rules', label: 'Rules' },
 ]
 
-const mine = ref<api.MyLeagues | null>(null)
+const { mine } = storeToRefs(leagueStore)
 const league = ref<api.LeagueDetail | null>(null)
 const loadError = ref('')
 const loadingLeague = ref(false)
@@ -49,50 +50,50 @@ const leagueId = computed<number | null>(() => {
   const allowed = allowedIds.value
   const asked = Number(route.query.league)
   if (allowed.includes(asked)) return asked
-  const picked = leagueStore.pick(allowed)
-  if (picked !== null) return picked
-  // Else the most recently started running league you manage, else any.
-  const m = mine.value
-  const running = [...(m?.active ?? []), ...(m?.managed ?? [])]
-    .filter((l) => allowed.includes(l.leagueId) && l.status !== 'Finished')
-    .sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))
-  return running[0]?.leagueId ?? allowed[0] ?? null
+  return leagueStore.defaultLeague(allowed)
 })
 
 onMounted(async () => {
   if (!auth.canInvite) return
   try {
-    mine.value = await api.getMyLeagues()
+    await leagueStore.loadMine()
   } catch (e) {
-    loadError.value = message(e, 'Could not load your leagues.')
+    loadError.value = api.errorMessage(e, 'Could not load your leagues.')
   }
 })
 
+// Load the league whenever the chosen league changes; one picked here (?league=) becomes the site's selected league.
 watch(
   leagueId,
   async (id) => {
     notice.value = ''
     if (id === null) return
     if (route.query.league !== undefined) leagueStore.select(id)
+    // A newer league picked while this one loaded: its answer is dropped.
+    let stale = false
+    onWatcherCleanup(() => (stale = true))
     loadingLeague.value = true
     loadError.value = ''
     try {
-      league.value = await api.getLeague(id)
+      const lg = await api.getLeague(id)
+      if (stale) return
+      league.value = lg
       disputeCount.value = 0
-      void api.getDisputes(id).then((d) => (disputeCount.value = d.length), () => {})
+      void api.getDisputes(id).then(
+        (d) => !stale && (disputeCount.value = d.length),
+        () => {},
+      )
     } catch (e) {
+      if (stale) return
       league.value = null
-      loadError.value = message(e, 'Could not load the league.')
+      loadError.value = api.errorMessage(e, 'Could not load the league.')
     } finally {
-      loadingLeague.value = false
+      if (!stale) loadingLeague.value = false
     }
   },
   { immediate: true },
 )
 
-function message(e: unknown, fallback: string) {
-  return e instanceof api.ApiError && e.message ? e.message : fallback
-}
 
 // ---- Tabs ----
 // A league without phases has no painting, so no Paint points tab.

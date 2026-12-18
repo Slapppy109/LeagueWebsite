@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError } from '@/api/client'
+import { ApiError, errorMessage } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 
 // Sign in. There's no way to register here: accounts are invite-only, made from an invite link (/register?code=…).
@@ -21,6 +21,7 @@ const lockedEmail = ref('')
 const locked = computed(
   () => !!lockedEmail.value && lockedEmail.value === email.value.trim().toLowerCase(),
 )
+// After a lock-out, typing a different email clears the lock-out message (it was about the other account).
 watch(email, () => {
   if (!locked.value && lockedEmail.value) error.value = ''
 })
@@ -53,7 +54,7 @@ async function submit() {
     // Only follow redirects inside this site.
     await router.replace(redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/')
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : 'Could not reach the server.'
+    error.value = errorMessage(e, 'Could not reach the server.')
     if (e instanceof ApiError && e.type === 'locked-out')
       lockedEmail.value = email.value.trim().toLowerCase()
     password.value = ''

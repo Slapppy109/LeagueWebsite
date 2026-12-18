@@ -24,7 +24,6 @@ const actionError = ref('')
 const picking = ref<number | null>(null)
 const absent = ref<number | null>(null)
 
-const message = (e: unknown, fallback: string) => (e instanceof api.ApiError && e.message ? e.message : fallback)
 
 async function load() {
   loading.value = true
@@ -32,7 +31,7 @@ async function load() {
   try {
     plan.value = await api.getPairings(props.leagueId)
   } catch (e) {
-    error.value = message(e, 'Could not load the pairings.')
+    error.value = api.errorMessage(e, 'Could not load the pairings.')
   } finally {
     loading.value = false
   }
@@ -147,7 +146,7 @@ async function savePlan() {
         : `Plan changed: Swiss from round ${pendingStart.value}. Future pairings are updated.`,
     )
   } catch (e) {
-    actionError.value = message(e, 'Could not change the plan.')
+    actionError.value = api.errorMessage(e, 'Could not change the plan.')
   } finally {
     saving.value = false
   }
@@ -185,7 +184,7 @@ async function saveNoShow(g: api.PairingOpenGame) {
           : 'The round is complete, so the next Swiss round has been paired.'),
     )
   } catch (e) {
-    actionError.value = message(e, 'Could not record the no-show.')
+    actionError.value = api.errorMessage(e, 'Could not record the no-show.')
   } finally {
     saving.value = false
   }

@@ -26,7 +26,7 @@ async function load() {
   try {
     current.value = (await api.getRules(props.leagueId)) ?? null
   } catch (e) {
-    error.value = e instanceof api.ApiError && e.message ? e.message : 'Could not load the rules.'
+    error.value = api.errorMessage(e, 'Could not load the rules.')
   } finally {
     loading.value = false
   }
@@ -64,7 +64,7 @@ async function publish() {
       `Rules version ${current.value.version} published.${notify.value ? ' Players got a bell notification.' : ''}`,
     )
   } catch (e) {
-    fileError.value = e instanceof api.ApiError && e.message ? e.message : 'Could not publish the rules.'
+    fileError.value = api.errorMessage(e, 'Could not publish the rules.')
   } finally {
     publishing.value = false
   }

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { getMyLeagues } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useLeagueStore } from '@/stores/league'
 
@@ -37,31 +36,23 @@ onBeforeUnmount(() => {
 
 onMounted(async () => {
   try {
-    const mine = await getMyLeagues()
+    const mine = await leagueStore.loadMine()
     if (left) return
-    // Most recent start first; a league that's running beats one that hasn't started yet.
-    const newest = (list: typeof mine.active) =>
-      [...list].sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))[0]
-    const managed = mine.managed ?? []
-    const all = [...mine.active, ...mine.archived, ...managed]
-    const latest =
-      newest(mine.active.filter((l) => l.status === 'Active')) ??
-      newest(mine.active) ??
-      mine.archived[0]
     if (section.value === 'home') {
+      // Only leagues you play in, and not the selected one: you always start on your current league.
+      const played = [...mine.active, ...mine.archived].map((l) => l.leagueId)
+      const latest = leagueStore.defaultLeague(played, false)
       const playerId = auth.user?.playerId
-      if (latest && playerId) {
-        await router.replace({ name: 'player', params: { leagueId: latest.leagueId, playerId } })
+      if (latest !== null && playerId) {
+        await router.replace({ name: 'player', params: { leagueId: latest, playerId } })
       } else {
         await router.replace({ name: 'leagues' })
       }
       return
     }
-    const selected = leagueStore.pick(all.map((l) => l.leagueId))
-    // Nothing selected and you don't play anywhere (an admin): the league you manage that's running, else any.
-    const league = all.find((l) => l.leagueId === selected) ?? latest ?? managed[0]
-    if (league) {
-      await router.replace({ name: section.value, params: { leagueId: league.leagueId } })
+    const league = leagueStore.defaultLeague()
+    if (league !== null) {
+      await router.replace({ name: section.value, params: { leagueId: league } })
       return
     }
     message.value = "You're not in a league yet. Ask a league manager for an invite."

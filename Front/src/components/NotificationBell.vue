@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
-import { ApiError, type NotificationItem } from '@/api/client'
+import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import { errorMessage, type NotificationItem } from '@/api/client'
+import { useDismiss } from '@/composables/useDismiss'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { dateTime, relativeDay } from '@/utils/format'
@@ -17,7 +18,6 @@ const paintingLink = (item: NotificationItem) => ({
   params: { leagueId: item.leagueId, playerId: auth.user?.playerId ?? 0 },
   query: { tab: 'painting' },
 })
-const route = useRoute()
 
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
@@ -54,29 +54,8 @@ function close(returnFocus = false) {
   if (returnFocus) button.value?.focus()
 }
 
-// composedPath, not contains(target): a button that swaps itself out (Dispute, Decline, Cancel) is gone from the
-// panel by the time the click reaches the document, which would read as a click outside.
-function onDocumentClick(event: MouseEvent) {
-  if (open.value && root.value && !event.composedPath().includes(root.value)) close()
-}
-
-// Escape closes it even when focus has left the panel (e.g. the clicked item was removed).
-function onDocumentKey(event: KeyboardEvent) {
-  if (event.key === 'Escape') close(true)
-}
-
-onMounted(() => {
-  document.addEventListener('click', onDocumentClick)
-  document.addEventListener('keydown', onDocumentKey)
-})
-onBeforeUnmount(() => {
-  document.removeEventListener('click', onDocumentClick)
-  document.removeEventListener('keydown', onDocumentKey)
-})
-watch(
-  () => route.fullPath,
-  () => close(),
-)
+// Escape works even when focus has left the panel (e.g. the clicked item was removed).
+useDismiss(root, () => open.value, close)
 
 async function run(item: NotificationItem, action: () => Promise<void>, done: string) {
   busyId.value = item.id
@@ -86,7 +65,7 @@ async function run(item: NotificationItem, action: () => Promise<void>, done: st
     if (done || !notice.value) notice.value = done
     disputingId.value = null
   } catch (e) {
-    failure.value = e instanceof ApiError ? e.message : 'Something went wrong. Try again.'
+    failure.value = errorMessage(e, 'Something went wrong. Try again.')
     void store.refresh()
   } finally {
     busyId.value = null

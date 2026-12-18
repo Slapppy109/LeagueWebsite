@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onWatcherCleanup, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { RouterLink, useRoute } from 'vue-router'
 import * as api from '@/api/client'
 import LeagueSelector from '@/components/LeagueSelector.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useLeagueStore } from '@/stores/league'
 import { shortDate } from '@/utils/format'
+import ModalDialog from '@/components/ModalDialog.vue'
 import PageSkeleton from '@/components/PageSkeleton.vue'
 
 // League managers (and admins) send one-use invite links and keep track of them here.
@@ -41,34 +43,14 @@ const loadError = ref('')
 // ---- Which league ----
 // Chosen with the site's league selector, limited to the leagues you can invite to (admins: every league, plus "No
 // league"). ?league= in the address wins; then the league selected elsewhere on the site (stores/league.ts) if you can
-// invite to it; otherwise the latest active league you're part of that you can invite to.
-const mine = ref<api.MyLeagues | null>(null)
+// invite to it; otherwise the latest active league you can invite to (stores/league.ts defaultLeague).
+const { mine } = storeToRefs(leagueStore)
 const allowedIds = computed(() => options.value?.leagues.map((l) => l.id) ?? [])
 const noLeagueChoice = computed(() =>
   options.value?.canInviteWithoutLeague
     ? { id: NO_LEAGUE, name: 'No league', sub: 'Site access only' }
     : null,
 )
-const newest = <T extends { startDate: string | null }>(list: T[]) =>
-  [...list].sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))[0]
-const defaultLeagueId = computed(() => {
-  const o = options.value
-  if (!o) return null
-  const allowed = new Set(allowedIds.value)
-  const playing = (mine.value?.active ?? []).filter((l) => allowed.has(l.leagueId))
-  const managed = (mine.value?.managed ?? []).filter(
-    (l) => allowed.has(l.leagueId) && l.status !== 'Finished',
-  )
-  const pick =
-    newest(playing.filter((l) => l.status === 'Active')) ??
-    newest(managed.filter((l) => l.status === 'Active')) ??
-    newest(playing) ??
-    newest(managed)
-  if (pick) return pick.leagueId
-  const rank = (s: api.LeagueStatus) => (s === 'Active' ? 0 : s === 'Draft' ? 1 : 2)
-  const first = [...o.leagues].sort((a, b) => rank(a.status) - rank(b.status))[0]
-  return first?.id ?? (o.canInviteWithoutLeague ? NO_LEAGUE : null)
-})
 const leagueId = computed(() => {
   const raw = route.query.league
   const asked = Number(raw)
@@ -76,7 +58,11 @@ const leagueId = computed(() => {
     if (allowedIds.value.includes(asked)) return asked
     if (asked === NO_LEAGUE && options.value?.canInviteWithoutLeague) return NO_LEAGUE
   }
-  return leagueStore.pick(allowedIds.value) ?? defaultLeagueId.value
+  const o = options.value
+  if (!o) return null
+  return (
+    leagueStore.defaultLeague(allowedIds.value) ?? (o.canInviteWithoutLeague ? NO_LEAGUE : null)
+  )
 })
 const isManagerHere = computed(
   () => !!auth.user?.leagues.some((l) => l.leagueId === leagueId.value && l.role === 'Manager'),
@@ -92,12 +78,11 @@ onMounted(async () => {
   }
   try {
     // Both before choosing a league, so the default is right the first time.
-    const [o, m] = await Promise.all([api.getInviteOptions(), api.getMyLeagues()])
-    mine.value = m
+    const [o] = await Promise.all([api.getInviteOptions(), leagueStore.loadMine()])
     options.value = o
     if (leagueId.value === null) loading.value = false
   } catch (e) {
-    loadError.value = message(e, 'Could not load your leagues.')
+    loadError.value = api.errorMessage(e, 'Could not load your leagues.')
     loading.value = false
   }
 })
@@ -107,31 +92,34 @@ async function loadInvites() {
   invites.value = await api.getInvites(leagueId.value)
 }
 
+// Load the chosen league's invites whenever the league changes; one picked here (?league=) becomes the site's
+// selected league too.
 watch(leagueId, async (id) => {
-  // A league picked here becomes the selected league for the rest of the site too.
   if (id !== null && id !== NO_LEAGUE && route.query.league !== undefined) leagueStore.select(id)
   if (id === null) {
     loading.value = false
     return
   }
+  // A newer league picked while this one loaded: its answer is dropped.
+  let stale = false
+  onWatcherCleanup(() => (stale = true))
   loading.value = true
   loadError.value = ''
   created.value = null
   candidates.value = null
   invitedPlayerId.value = null
   try {
-    await loadInvites()
+    const list = await api.getInvites(id)
+    if (stale) return
+    invites.value = list
     if (mode.value === 'player') await loadCandidates()
   } catch (e) {
-    loadError.value = message(e, 'Could not load the invites.')
+    if (stale) return
+    loadError.value = api.errorMessage(e, 'Could not load the invites.')
   } finally {
-    loading.value = false
+    if (!stale) loading.value = false
   }
 })
-
-function message(e: unknown, fallback: string) {
-  return e instanceof api.ApiError && e.message ? e.message : fallback
-}
 
 // ---- Create ----
 // "link": a one-use link to send by text/email/Discord. "player": straight to someone who already has an account.
@@ -146,7 +134,7 @@ async function loadCandidates() {
     candidates.value = await api.getInviteCandidates(leagueId.value)
   } catch (e) {
     candidates.value = []
-    createError.value = message(e, 'Could not load the players.')
+    createError.value = api.errorMessage(e, 'Could not load the players.')
   }
 }
 
@@ -179,6 +167,8 @@ async function showLink(invite: api.CreatedInvite, title: string) {
   copied.value = false
   await nextTick()
   linkPanel.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  // Copying is the next step; it also keeps focus somewhere when the pop-up that asked for the link closes.
+  linkPanel.value?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
 }
 
 async function create() {
@@ -210,7 +200,7 @@ async function create() {
     await loadInvites()
     if (direct) await loadCandidates()
   } catch (e) {
-    createError.value = message(e, 'Could not create the invite.')
+    createError.value = api.errorMessage(e, 'Could not create the invite.')
   } finally {
     creating.value = false
   }
@@ -281,20 +271,13 @@ onBeforeUnmount(() => phoneQuery.removeEventListener('change', onPhoneChange))
 const dialog = ref<{ kind: 'regenerate' | 'revoke'; invite: api.InviteSummary } | null>(null)
 const dialogBusy = ref(false)
 const dialogError = ref('')
-const confirmButton = ref<HTMLButtonElement | null>(null)
-let returnFocus: HTMLElement | null = null
 
-async function openDialog(kind: 'regenerate' | 'revoke', invite: api.InviteSummary) {
-  returnFocus = document.activeElement as HTMLElement | null
+function openDialog(kind: 'regenerate' | 'revoke', invite: api.InviteSummary) {
   dialog.value = { kind, invite }
   dialogError.value = ''
-  await nextTick()
-  confirmButton.value?.focus()
 }
 function closeDialog() {
-  if (dialogBusy.value) return
-  dialog.value = null
-  returnFocus?.focus()
+  if (!dialogBusy.value) dialog.value = null
 }
 const dialogName = computed(() => (dialog.value ? title(dialog.value.invite) : ''))
 
@@ -313,7 +296,7 @@ async function confirmDialog() {
     dialog.value = null
     await loadInvites()
   } catch (e) {
-    dialogError.value = message(e, 'Something went wrong. Try again.')
+    dialogError.value = api.errorMessage(e, 'Something went wrong. Try again.')
     await loadInvites().catch(() => {})
   } finally {
     dialogBusy.value = false
@@ -607,42 +590,40 @@ async function confirmDialog() {
       </template>
     </template>
 
-    <div v-if="dialog" class="dialog-backdrop" @click.self="closeDialog" @keydown.esc="closeDialog">
-      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="invite-dialog-title">
-        <h2 id="invite-dialog-title">
-          {{ dialog.kind === 'revoke' ? 'Revoke this invite?' : 'Make a new link?' }}
-        </h2>
-        <p class="muted dialog-text">
-          <template v-if="dialog.kind === 'revoke' && dialog.invite.invitedPlayerName">
-            The invite to {{ dialog.invite.invitedPlayerName }} is cancelled straight away and
-            leaves their notifications. You can send them a new one later.
-          </template>
-          <template v-else-if="dialog.kind === 'revoke'">
-            The link for “{{ dialogName }}” stops working straight away. You can make a new link
-            later if you need one.
-          </template>
-          <template v-else>
-            This cancels the old link for “{{ dialogName }}” and makes a fresh one that expires in 7
-            days. Send the player the new link.
-          </template>
-        </p>
-        <p v-if="dialogError" class="form-error" role="alert">{{ dialogError }}</p>
-        <div class="btn-row">
-          <button type="button" class="btn" :disabled="dialogBusy" @click="closeDialog">
-            Go back
-          </button>
-          <button
-            ref="confirmButton"
-            type="button"
-            class="btn btn-primary"
-            :disabled="dialogBusy"
-            @click="confirmDialog"
-          >
-            {{ dialog.kind === 'revoke' ? 'Yes, revoke' : 'Yes, make a new link' }}
-          </button>
-        </div>
+    <ModalDialog v-if="dialog" labelledby="invite-dialog-title" @close="closeDialog">
+      <h2 id="invite-dialog-title">
+        {{ dialog.kind === 'revoke' ? 'Revoke this invite?' : 'Make a new link?' }}
+      </h2>
+      <p class="muted dialog-text">
+        <template v-if="dialog.kind === 'revoke' && dialog.invite.invitedPlayerName">
+          The invite to {{ dialog.invite.invitedPlayerName }} is cancelled straight away and leaves
+          their notifications. You can send them a new one later.
+        </template>
+        <template v-else-if="dialog.kind === 'revoke'">
+          The link for “{{ dialogName }}” stops working straight away. You can make a new link later
+          if you need one.
+        </template>
+        <template v-else>
+          This cancels the old link for “{{ dialogName }}” and makes a fresh one that expires in 7
+          days. Send the player the new link.
+        </template>
+      </p>
+      <p v-if="dialogError" class="form-error" role="alert">{{ dialogError }}</p>
+      <div class="btn-row">
+        <button type="button" class="btn" :disabled="dialogBusy" @click="closeDialog">
+          Go back
+        </button>
+        <button
+          data-autofocus
+          type="button"
+          class="btn btn-primary"
+          :disabled="dialogBusy"
+          @click="confirmDialog"
+        >
+          {{ dialog.kind === 'revoke' ? 'Yes, revoke' : 'Yes, make a new link' }}
+        </button>
       </div>
-    </div>
+    </ModalDialog>
   </div>
 </template>
 

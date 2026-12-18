@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onWatcherCleanup, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { RouterLink, useRoute } from 'vue-router'
 import * as api from '@/api/client'
 import LeagueSelector from '@/components/LeagueSelector.vue'
@@ -13,6 +14,7 @@ import {
   recordText,
 } from '@/utils/format'
 import PageSkeleton from '@/components/PageSkeleton.vue'
+import { useLeagueStore } from '@/stores/league'
 
 // Everyone in a league, ranked by league points, with a switcher for your other leagues in the corner.
 // A finished league shows its final standings and the champion.
@@ -21,31 +23,37 @@ const leagueId = computed(() => Number(route.params.leagueId))
 
 const league = ref<api.LeagueDetail | null>(null)
 const players = ref<api.PlayerListItem[]>([])
-const mine = ref<api.MyLeagues>({ active: [], archived: [], managed: [] })
+const leagueStore = useLeagueStore()
+const { mine } = storeToRefs(leagueStore)
 const loading = ref(true)
 const error = ref('')
 
+// Load the league's players whenever the league in the address changes (the selector navigates).
 watch(
   leagueId,
   async (id) => {
+    // A newer league picked while this one loaded: its answer is dropped.
+    let stale = false
+    onWatcherCleanup(() => (stale = true))
     loading.value = true
     error.value = ''
     try {
-      const [lg, list, my] = await Promise.all([
+      const [lg, list] = await Promise.all([
         api.getLeague(id),
         api.getPlayers(id),
-        api.getMyLeagues(),
+        leagueStore.loadMine(),
       ])
+      if (stale) return
       league.value = lg
       players.value = list
-      mine.value = my
     } catch (e) {
+      if (stale) return
       error.value =
         e instanceof api.ApiError && e.status === 404
           ? 'League not found.'
           : 'Could not load the players.'
     } finally {
-      loading.value = false
+      if (!stale) loading.value = false
     }
   },
   { immediate: true },
@@ -75,7 +83,7 @@ const playerLink = (p: api.PlayerListItem) => ({
         <p v-if="league && !loading" class="muted">{{ countLine }}</p>
       </div>
       <LeagueSelector
-        v-if="league"
+        v-if="league && mine"
         :mine="mine"
         :current-id="league.id"
         :current-name="league.name"

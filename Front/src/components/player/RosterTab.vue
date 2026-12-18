@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  ApiError,
+  errorMessage,
   updateRoster,
   FORCE_DISPOSITIONS,
   type ForceDisposition,
@@ -64,7 +64,7 @@ async function save() {
     saved.value = true
     emit('changed')
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : 'Could not save the roster. Try again.'
+    error.value = errorMessage(e, 'Could not save the roster. Try again.')
   } finally {
     saving.value = false
   }

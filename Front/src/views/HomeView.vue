@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { RouterLink } from 'vue-router'
 import {
-  ApiError,
+  errorMessage,
   getHealth,
   getMyInvites,
-  getMyLeagues,
   type InviteForMe,
   type MyActiveLeague,
-  type MyLeagues,
   type MyManagedLeague,
 } from '@/api/client'
 import PhaseSteps from '@/components/PhaseSteps.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useLeagueStore } from '@/stores/league'
 import { useNotificationsStore } from '@/stores/notifications'
 import {
   anyDraws,
@@ -26,13 +26,16 @@ import {
   roundLine,
   shortDate,
 } from '@/utils/format'
+import ModalDialog from '@/components/ModalDialog.vue'
 import PageSkeleton from '@/components/PageSkeleton.vue'
 
 // Home page: the leagues you play in or manage. Active ones as cards, finished ones in a collapsed "Archived" list.
 const notifications = useNotificationsStore()
 const auth = useAuthStore()
 
-const leagues = ref<MyLeagues | null>(null)
+const leagueStore = useLeagueStore()
+// The site's list of your leagues (stores/league.ts), reloaded on every visit: the cards show live stats.
+const { mine: leagues } = storeToRefs(leagueStore)
 const loading = ref(true)
 const error = ref('')
 const archivedOpen = ref(false)
@@ -41,8 +44,10 @@ const managedOpen = ref(false) // Leagues you manage (site admins): closed until
 async function load(showSpinner = true) {
   if (showSpinner) loading.value = true
   try {
-    const [mine, waiting] = await Promise.all([getMyLeagues(), getMyInvites().catch(() => [])])
-    leagues.value = mine
+    const [, waiting] = await Promise.all([
+      leagueStore.loadMine(true),
+      getMyInvites().catch(() => []),
+    ])
     invites.value = waiting
     error.value = ''
   } catch (e) {
@@ -53,9 +58,7 @@ async function load(showSpinner = true) {
     )
     error.value = !apiUp
       ? 'API not reachable. Is LeagueApi running on port 5008?'
-      : e instanceof ApiError
-        ? e.message
-        : 'Could not load your leagues.'
+      : errorMessage(e, 'Could not load your leagues.')
   } finally {
     loading.value = false
   }
@@ -79,8 +82,6 @@ const inviteNotice = ref<{ text: string; leagueId: number | null } | null>(null)
 const inviteError = ref('')
 const busyInvite = ref<number | null>(null)
 const declining = ref<InviteForMe | null>(null)
-const declineConfirm = ref<HTMLButtonElement | null>(null)
-let declineReturn: HTMLElement | null = null
 
 function inviteLine(i: InviteForMe) {
   const l = i.league
@@ -110,24 +111,16 @@ async function joinInvite(i: InviteForMe) {
       leagueId: joined.leagueId,
     }
   } catch (e) {
-    inviteError.value = e instanceof ApiError ? e.message : 'Could not join the league. Try again.'
+    inviteError.value = errorMessage(e, 'Could not join the league. Try again.')
     await load(false)
   } finally {
     busyInvite.value = null
   }
 }
 
-async function askDecline(i: InviteForMe) {
-  declineReturn = document.activeElement as HTMLElement | null
-  declining.value = i
-  await nextTick()
-  declineConfirm.value?.focus()
-}
-
 function closeDecline() {
   if (busyInvite.value !== null) return
   declining.value = null
-  declineReturn?.focus()
 }
 
 async function confirmDecline() {
@@ -139,8 +132,7 @@ async function confirmDecline() {
     await notifications.declineLeague(i.id)
     inviteNotice.value = { text: `You declined the invite to ${i.league.name}.`, leagueId: null }
   } catch (e) {
-    inviteError.value =
-      e instanceof ApiError ? e.message : 'Could not decline the invite. Try again.'
+    inviteError.value = errorMessage(e, 'Could not decline the invite. Try again.')
     await load(false)
   } finally {
     busyInvite.value = null
@@ -233,7 +225,7 @@ const playerLink = (leagueId: number, playerId: number, tab?: string, hash?: str
           >
             {{ busyInvite === i.id ? 'Joining…' : 'Join league' }}
           </button>
-          <button type="button" class="btn" :disabled="busyInvite === i.id" @click="askDecline(i)">
+          <button type="button" class="btn" :disabled="busyInvite === i.id" @click="declining = i">
             Decline
           </button>
         </div>
@@ -538,34 +530,27 @@ const playerLink = (leagueId: number, playerId: number, tab?: string, hash?: str
         </div>
       </section>
     </template>
-    <div
-      v-if="declining"
-      class="dialog-backdrop"
-      @click.self="closeDecline"
-      @keydown.esc="closeDecline"
-    >
-      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="decline-title">
-        <h2 id="decline-title">Decline this invite?</h2>
-        <p class="muted dialog-text">
-          {{ declining.invitedBy }} will see that you declined. If you change your mind, they can
-          send you a new invite.
-        </p>
-        <div class="btn-row">
-          <button type="button" class="btn" :disabled="busyInvite !== null" @click="closeDecline">
-            Go back
-          </button>
-          <button
-            ref="declineConfirm"
-            type="button"
-            class="btn btn-primary"
-            :disabled="busyInvite !== null"
-            @click="confirmDecline"
-          >
-            Yes, decline
-          </button>
-        </div>
+    <ModalDialog v-if="declining" labelledby="decline-title" @close="closeDecline">
+      <h2 id="decline-title">Decline this invite?</h2>
+      <p class="muted dialog-text">
+        {{ declining.invitedBy }} will see that you declined. If you change your mind, they can send
+        you a new invite.
+      </p>
+      <div class="btn-row">
+        <button type="button" class="btn" :disabled="busyInvite !== null" @click="closeDecline">
+          Go back
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          data-autofocus
+          :disabled="busyInvite !== null"
+          @click="confirmDecline"
+        >
+          Yes, decline
+        </button>
       </div>
-    </div>
+    </ModalDialog>
   </div>
 </template>
 

@@ -82,6 +82,9 @@ export function dayOnly(value: string | null | undefined): string {
   return value ? dateOnlyFormat.format(new Date(`${value}T00:00:00Z`)) : '—'
 }
 
+/** "1 point", "3 points" */
+export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
 /** A date-only value with its year: "Sep 1, 2026" */
 export function longDay(value: string | null | undefined): string {
   return value ? longDayFormat.format(new Date(`${value}T00:00:00Z`)) : '—'

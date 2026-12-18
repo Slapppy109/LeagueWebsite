@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import {
-  ApiError,
+  errorMessage,
   reportNoShow,
   submitResult,
   FORCE_DISPOSITIONS,
@@ -12,6 +12,7 @@ import {
   type PlayerMatches,
 } from '@/api/client'
 import { armyLine, eloChange, possessive, recordText, shortDate } from '@/utils/format'
+import ModalDialog from '@/components/ModalDialog.vue'
 import { rowLabel } from './results'
 
 // "Next up" game (owner enters the result there) and the match history grouped by phase.
@@ -32,7 +33,6 @@ const formError = ref('')
 const submitted = ref<{ title: string; text: string } | null>(null)
 const dialog = ref<'result' | 'noshow' | null>(null)
 const busy = ref(false)
-const dialogFirstButton = ref<HTMLButtonElement | null>(null)
 
 // A different next game (after a submit, or another player's page) starts a clean form.
 watch(
@@ -87,7 +87,7 @@ function problem(): string {
   return ''
 }
 
-async function openDialog(kind: 'result' | 'noshow') {
+function openDialog(kind: 'result' | 'noshow') {
   if (kind === 'result') {
     formError.value = problem()
     if (formError.value) return
@@ -95,8 +95,6 @@ async function openDialog(kind: 'result' | 'noshow') {
     formError.value = ''
   }
   dialog.value = kind
-  await nextTick()
-  dialogFirstButton.value?.focus()
 }
 
 async function send() {
@@ -128,7 +126,7 @@ async function send() {
     emit('changed')
   } catch (e) {
     dialog.value = null
-    formError.value = e instanceof ApiError ? e.message : 'Something went wrong. Try again.'
+    formError.value = errorMessage(e, 'Something went wrong. Try again.')
   } finally {
     busy.value = false
   }
@@ -259,19 +257,12 @@ onMounted(async () => {
     </section>
 
     <!-- Confirmation dialogs -->
-    <div
+    <ModalDialog
       v-if="dialog && next"
-      class="dialog-backdrop"
-      @keydown.esc="dialog = null"
-      @click.self="dialog = null"
+      :labelledby="dialog === 'result' ? 'confirm-title' : 'noshow-title'"
+      @close="dialog = null"
     >
-      <div
-        v-if="dialog === 'result'"
-        class="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-title"
-      >
+      <template v-if="dialog === 'result'">
         <h2 id="confirm-title">Submit this result?</h2>
         <dl class="confirm-list">
           <dt>Score</dt>
@@ -291,16 +282,14 @@ onMounted(async () => {
           and league points and Elo are updated.
         </p>
         <div class="btn-row">
-          <button ref="dialogFirstButton" type="button" class="btn" @click="dialog = null">
-            Go back
-          </button>
+          <button type="button" class="btn" data-autofocus @click="dialog = null">Go back</button>
           <button type="button" class="btn btn-primary" :disabled="busy" @click="send">
             Yes, submit result
           </button>
         </div>
-      </div>
+      </template>
 
-      <div v-else class="dialog" role="dialog" aria-modal="true" aria-labelledby="noshow-title">
+      <template v-else>
         <h2 id="noshow-title">Report a no-show?</h2>
         <p>Only report this if {{ next.opponentName }} didn't turn up for your game.</p>
         <ul class="noshow-list">
@@ -317,15 +306,13 @@ onMounted(async () => {
           confirmed automatically.
         </p>
         <div class="btn-row">
-          <button ref="dialogFirstButton" type="button" class="btn" @click="dialog = null">
-            Go back
-          </button>
+          <button type="button" class="btn" data-autofocus @click="dialog = null">Go back</button>
           <button type="button" class="btn btn-primary" :disabled="busy" @click="send">
             Yes, report no-show
           </button>
         </div>
-      </div>
-    </div>
+      </template>
+    </ModalDialog>
 
     <p v-if="!matches.phases.length" class="card muted">No games played yet.</p>
 

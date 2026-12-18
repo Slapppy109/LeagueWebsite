@@ -1,12 +1,23 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, onWatcherCleanup, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { RouterLink, useRoute } from 'vue-router'
 import * as api from '@/api/client'
 import LeagueSelector from '@/components/LeagueSelector.vue'
 import MatchItem from '@/components/matches/MatchItem.vue'
 import PhaseSteps from '@/components/PhaseSteps.vue'
-import { armyLine, dayOnly, deadline, leagueSubLine, shortDate, timeLeft } from '@/utils/format'
+import {
+  armyLine,
+  dayOnly,
+  deadline,
+  leagueSubLine,
+  plural,
+  shortDate,
+  timeLeft,
+} from '@/utils/format'
+import ModalDialog from '@/components/ModalDialog.vue'
 import PageSkeleton from '@/components/PageSkeleton.vue'
+import { useLeagueStore } from '@/stores/league'
 
 // Every game in a league: the round being played now (with its "play by" deadline) and the history, one collapsible
 // section per round. Rounds start collapsed on "All matches" and open on "My matches". Results are entered on your
@@ -16,7 +27,8 @@ const leagueId = computed(() => Number(route.params.leagueId))
 
 const league = ref<api.LeagueDetail | null>(null)
 const data = ref<api.LeagueMatches | null>(null)
-const mine = ref<api.MyLeagues>({ active: [], archived: [], managed: [] })
+const leagueStore = useLeagueStore()
+const { mine } = storeToRefs(leagueStore)
 const loading = ref(true)
 const error = ref('')
 
@@ -26,38 +38,45 @@ const opened = ref<Record<string, boolean>>({})
 
 // ---- Roster pop-up (lists pasted as text) ----
 const rosterSide = ref<api.MatchSide | null>(null)
-const closeButton = ref<HTMLButtonElement | null>(null)
-let returnFocus: HTMLElement | null = null
 
+// Load the league's matches whenever the league in the address changes (the selector navigates).
 watch(
   leagueId,
   async (id) => {
+    // A newer league picked while this one loaded: its answer is dropped.
+    let stale = false
+    onWatcherCleanup(() => (stale = true))
     loading.value = true
     error.value = ''
     opened.value = {}
     rosterSide.value = null
     try {
-      const [lg, matches, my] = await Promise.all([
+      const [lg, matches] = await Promise.all([
         api.getLeague(id),
         api.getLeagueMatches(id),
-        api.getMyLeagues(),
+        leagueStore.loadMine(),
       ])
+      if (stale) return
       league.value = lg
       data.value = matches
-      mine.value = my
     } catch (e) {
+      if (stale) return
       error.value =
         e instanceof api.ApiError && e.status === 404
           ? 'League not found.'
           : 'Could not load the matches.'
     } finally {
-      loading.value = false
+      if (!stale) loading.value = false
     }
   },
   { immediate: true },
 )
 
-watch(filter, () => (opened.value = {}))
+/** All matches or only yours; rounds opened or closed by hand go back to the new filter's default. */
+function showOnly(f: 'all' | 'mine') {
+  filter.value = f
+  opened.value = {}
+}
 
 const finished = computed(() => league.value?.status === 'Finished')
 const current = computed(() => data.value?.current ?? null)
@@ -90,7 +109,6 @@ const endedOn = computed(() => {
 
 // ---- History ----
 const mineOnly = computed(() => filter.value === 'mine')
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 'es'}`
 
 /** "Dec 2 – Dec 8" from the round's dates, else the days its games were played. */
 function roundDates(r: api.MatchRound): string {
@@ -130,7 +148,7 @@ const rounds = computed(() =>
       const key = `${r.phaseId}-${r.roundNumber}`
       const expanded = opened.value[key] ?? mineOnly.value
       const sub = [
-        mineOnly.value ? '' : plural(matches.length, 'match'),
+        mineOnly.value ? '' : plural(matches.length, 'match', 'matches'),
         myResult(r),
         roundDates(r),
         mineOnly.value ? '' : byeText(r.byes),
@@ -148,24 +166,11 @@ function toggle(key: string, expanded: boolean) {
 
 const historyCount = computed(() => {
   const n = data.value?.playedCount ?? 0
-  return `${plural(n, 'match')} played${mineOnly.value ? ' · showing yours' : ''}`
+  return `${plural(n, 'match', 'matches')} played${mineOnly.value ? ' · showing yours' : ''}`
 })
 const noHistoryText = computed(() =>
   mineOnly.value ? "You haven't played in this league yet." : 'No matches played yet.',
 )
-
-async function openRoster(side: api.MatchSide) {
-  returnFocus = document.activeElement as HTMLElement | null
-  rosterSide.value = side
-  await nextTick()
-  closeButton.value?.focus()
-}
-
-function closeRoster() {
-  rosterSide.value = null
-  returnFocus?.focus()
-  returnFocus = null
-}
 
 const rosterSub = computed(() => {
   const s = rosterSide.value
@@ -193,7 +198,7 @@ const playerLink = (p: api.PlayerRef) => ({
         <p v-if="league && !loading" class="muted">{{ subtitle }}</p>
       </div>
       <LeagueSelector
-        v-if="league"
+        v-if="league && mine"
         :mine="mine"
         :current-id="league.id"
         :current-name="league.name"
@@ -265,7 +270,7 @@ const playerLink = (p: api.PlayerRef) => ({
             :match="m"
             :league-id="league.id"
             current
-            @roster="openRoster"
+            @roster="rosterSide = $event"
           />
         </ul>
         <p v-if="current.byes.length > 3" class="byes muted">
@@ -305,10 +310,10 @@ const playerLink = (p: api.PlayerRef) => ({
             <p class="muted small count">{{ historyCount }}</p>
           </div>
           <div role="group" aria-label="Show" class="segmented">
-            <button type="button" :aria-pressed="!mineOnly" @click="filter = 'all'">
+            <button type="button" :aria-pressed="!mineOnly" @click="showOnly('all')">
               All matches
             </button>
-            <button type="button" :aria-pressed="mineOnly" @click="filter = 'mine'">
+            <button type="button" :aria-pressed="mineOnly" @click="showOnly('mine')">
               My matches
             </button>
           </div>
@@ -359,7 +364,7 @@ const playerLink = (p: api.PlayerRef) => ({
                 :key="m.matchId"
                 :match="m"
                 :league-id="league.id"
-                @roster="openRoster"
+                @roster="rosterSide = $event"
               />
             </ul>
           </template>
@@ -369,39 +374,30 @@ const playerLink = (p: api.PlayerRef) => ({
     </template>
 
     <!-- Roster pop-up -->
-    <div
+    <ModalDialog
       v-if="rosterSide"
-      class="dialog-backdrop"
-      @click.self="closeRoster"
-      @keydown.esc="closeRoster"
+      labelledby="roster-title"
+      panel-class="roster-dialog"
+      @close="rosterSide = null"
     >
-      <div
-        class="dialog roster-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="roster-title"
-      >
-        <div class="dialog-head">
-          <div>
-            <h2 id="roster-title">
-              {{ rosterSide.displayName }}{{ rosterSide.isMe ? ' (you)' : '' }} · roster
-            </h2>
-            <p class="muted small">{{ rosterSub }}</p>
-          </div>
-        </div>
-        <pre class="list-text">{{ rosterSide.roster?.listText }}</pre>
-        <p v-if="rosterSide.roster?.listUrl" class="small">
-          <a :href="rosterSide.roster.listUrl" target="_blank" rel="noopener noreferrer"
-            >Open the list builder link ↗<span class="visually-hidden">
-              (opens in a new tab)</span
-            ></a
-          >
-        </p>
-        <div class="btn-row">
-          <button ref="closeButton" type="button" class="btn" @click="closeRoster">Close</button>
+      <div class="dialog-head">
+        <div>
+          <h2 id="roster-title">
+            {{ rosterSide.displayName }}{{ rosterSide.isMe ? ' (you)' : '' }} · roster
+          </h2>
+          <p class="muted small">{{ rosterSub }}</p>
         </div>
       </div>
-    </div>
+      <pre class="list-text">{{ rosterSide.roster?.listText }}</pre>
+      <p v-if="rosterSide.roster?.listUrl" class="small">
+        <a :href="rosterSide.roster.listUrl" target="_blank" rel="noopener noreferrer"
+          >Open the list builder link ↗<span class="visually-hidden"> (opens in a new tab)</span></a
+        >
+      </p>
+      <div class="btn-row">
+        <button type="button" class="btn" data-autofocus @click="rosterSide = null">Close</button>
+      </div>
+    </ModalDialog>
   </div>
 </template>
 
@@ -640,7 +636,7 @@ h1 {
 }
 
 /* Roster pop-up */
-.roster-dialog {
+:deep(.roster-dialog) {
   max-width: 34rem;
 }
 

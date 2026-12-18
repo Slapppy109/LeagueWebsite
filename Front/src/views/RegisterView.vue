@@ -37,11 +37,12 @@ async function loadPreview() {
   try {
     preview.value = await api.getInvitePreview(code.value)
   } catch (e) {
-    loadError.value = e instanceof api.ApiError ? e.message : 'Could not reach the server.'
+    loadError.value = api.errorMessage(e, 'Could not reach the server.')
   } finally {
     loading.value = false
   }
 }
+// Load the invite behind the code in the address, and again when the code changes (one typed in by hand).
 watch(code, loadPreview, { immediate: true })
 // Signing in or out changes what the page offers.
 watch(
@@ -70,10 +71,6 @@ const inviter = computed(() => preview.value?.invitedBy ?? 'the league manager')
 
 function setMode(m: 'signup' | 'signin') {
   void router.replace({ query: { ...route.query, mode: m === 'signin' ? 'signin' : undefined } })
-}
-
-function message(e: unknown, fallback: string) {
-  return e instanceof api.ApiError && e.message ? e.message : fallback
 }
 
 // ---- New account ----
@@ -156,7 +153,7 @@ async function join() {
     if (e instanceof api.ApiError && e.type === 'already-member') {
       await loadPreview() // shows "You're already in this league"
     } else {
-      joinError.value = message(e, 'Could not join the league. Try again.')
+      joinError.value = api.errorMessage(e, 'Could not join the league. Try again.')
     }
   } finally {
     joining.value = false
@@ -171,7 +168,7 @@ async function signInAndJoin() {
   try {
     await auth.login(signIn.email.trim(), signIn.password, true)
   } catch (e) {
-    joinError.value = message(e, 'Could not sign in.')
+    joinError.value = api.errorMessage(e, 'Could not sign in.')
     joining.value = false
     return
   }
@@ -199,6 +196,7 @@ function checkCode() {
   codeError.value = ''
   void router.replace({ query: { code: entered } })
 }
+// A code typed by hand that turns out not to exist gets its error under the box, once the preview says so.
 watch(preview, (p) => {
   if (code.value && p?.status === 'NotFound' && typedCode.value)
     codeError.value =

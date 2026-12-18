@@ -29,7 +29,7 @@ async function load() {
       api.getAdjustments(props.leagueId),
     ])
   } catch (e) {
-    error.value = e instanceof api.ApiError && e.message ? e.message : 'Could not load the league points.'
+    error.value = api.errorMessage(e, 'Could not load the league points.')
   } finally {
     loading.value = false
   }
@@ -60,7 +60,7 @@ async function save() {
     points.value = 1
     playerId.value = ''
   } catch (e) {
-    formError.value = e instanceof api.ApiError && e.message ? e.message : 'Could not save the change.'
+    formError.value = api.errorMessage(e, 'Could not save the change.')
   } finally {
     saving.value = false
   }

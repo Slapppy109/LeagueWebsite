@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, nextTick, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import type { MyLeagues } from '@/api/client'
+import { useDismiss } from '@/composables/useDismiss'
 import { dateRange, dayOnly } from '@/utils/format'
 
 // League switcher for the Players and Matches pages. Active leagues first (most recent start at the top), then
@@ -32,7 +33,6 @@ const props = withDefaults(
 )
 const offered = (id: number) => !props.allowed || props.allowed.includes(id)
 
-const route = useRoute()
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
@@ -102,9 +102,8 @@ function close(returnFocus = false) {
   if (returnFocus) button.value?.focus()
 }
 
-// Up/Down move between leagues; Escape closes.
+// Up/Down move between leagues (Escape closes: useDismiss).
 function onKey(event: KeyboardEvent) {
-  if (event.key === 'Escape') return close(true)
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
   event.preventDefault()
   const links = [...(list.value?.querySelectorAll<HTMLElement>('a') ?? [])]
@@ -113,15 +112,7 @@ function onKey(event: KeyboardEvent) {
   links[next]?.focus()
 }
 
-function onDocumentClick(event: MouseEvent) {
-  if (open.value && root.value && !root.value.contains(event.target as Node)) close()
-}
-onMounted(() => document.addEventListener('click', onDocumentClick))
-onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
-watch(
-  () => route.fullPath,
-  () => close(),
-)
+useDismiss(root, () => open.value, close)
 </script>
 
 <template>

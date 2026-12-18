@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ApiError, resetPassword } from '@/api/client'
+import { ApiError, errorMessage, resetPassword } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 
 // Where a password reset link from the Admin page lands: /reset-password?u=<user id>&t=<token>.
@@ -45,9 +45,7 @@ async function submit() {
     if (e instanceof ApiError && e.type === 'invalid-reset-link') badLink.value = true
     else if (e instanceof ApiError && e.fieldErrors.password)
       error.value = e.fieldErrors.password[0]!
-    else
-      error.value =
-        e instanceof ApiError && e.message ? e.message : 'Could not change your password.'
+    else error.value = errorMessage(e, 'Could not change your password.')
   } finally {
     submitting.value = false
   }
