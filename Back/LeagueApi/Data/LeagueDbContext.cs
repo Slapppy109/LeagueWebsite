@@ -15,6 +15,27 @@ namespace LeagueApi.Data;
 /// </summary>
 public class LeagueDbContext(DbContextOptions<LeagueDbContext> options) : IdentityDbContext<IdentityUser>(options)
 {
+    /// <summary>
+    /// The schema version this API needs: SQLite's PRAGMA user_version, set by Database/00_run_all.sql and raised by
+    /// each script in Database/Migrations. Raise all three together.
+    /// </summary>
+    public const int DatabaseVersion = 1;
+
+    /// <summary>Null when the database's schema version is the one this API needs; otherwise what to do about it.</summary>
+    public async Task<string?> SchemaProblemAsync(CancellationToken ct = default)
+    {
+        var version = await Database.SqlQueryRaw<int>("SELECT user_version AS Value FROM pragma_user_version").SingleAsync(ct);
+        if (version == DatabaseVersion) return null;
+        if (version == 0)
+            return "The database has no schema version (it was built before versions were recorded). Rebuild it from " +
+                   "Database/00_run_all.sql, or, if it was built from the scripts of 2026-12-17 or later, mark it with " +
+                   $"sqlite3 league.db \"PRAGMA user_version = {DatabaseVersion}\". See Database/README.md.";
+        return version < DatabaseVersion
+            ? $"The database is at schema version {version} but this API needs {DatabaseVersion}: run the scripts in " +
+              $"Database/Migrations numbered {version + 1} to {DatabaseVersion}, in order (see Database/README.md)."
+            : $"The database is at schema version {version}, newer than this API ({DatabaseVersion}): update the API.";
+    }
+
     public DbSet<Player> Players => Set<Player>();
     public DbSet<League> Leagues => Set<League>();
     public DbSet<LeaguePhase> LeaguePhases => Set<LeaguePhase>();

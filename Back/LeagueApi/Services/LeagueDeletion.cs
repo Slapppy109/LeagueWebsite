@@ -5,9 +5,9 @@ using Microsoft.EntityFrameworkCore;
 namespace LeagueApi.Services;
 
 /// <summary>
-/// Deletes a league and everything in it: phases, rounds, rules, matches (armies, ratings, photos), point adjustments,
-/// rosters, paint submissions and points, invites, notifications and memberships. Players keep their accounts and
-/// other leagues. The schema has no cascading deletes, so every table that points at a league (directly or through its
+/// Deletes a league and everything in it: phases, rounds, rules (RuleVersions), matches (armies, ratings, photos),
+/// point adjustments, rosters, paint submissions and points, invites, notifications and memberships. Players keep
+/// their accounts and other leagues. The schema has no cascading deletes, so every table that points at a league (directly or through its
 /// phases, matches or invites) needs a step here: LeagueDeletionTests checks the list against the schema.
 /// </summary>
 public static class LeagueDeletion
@@ -30,7 +30,6 @@ public static class LeagueDeletion
         "DELETE FROM Matches WHERE LeagueId = {0}",
         $"DELETE FROM PhaseRounds WHERE PhaseId IN {Phases}",
         "DELETE FROM LeaguePhases WHERE LeagueId = {0}",
-        "DELETE FROM LeagueRules WHERE LeagueId = {0}",
         "DELETE FROM RuleVersions WHERE LeagueId = {0}",
         "UPDATE Invites SET ReplacedByInviteId = NULL WHERE ReplacedByInviteId IN (SELECT Id FROM Invites WHERE LeagueId = {0})",
         "DELETE FROM Invites WHERE LeagueId = {0}",

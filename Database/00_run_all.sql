@@ -3,7 +3,7 @@
 --   cd Database
 --   sqlite3 league.db ".read 00_run_all.sql"
 -- Safe to re-run: tables and indexes use IF NOT EXISTS and views are dropped and recreated.
--- An existing league.db created with older scripts may also need the files in Migrations/ (see README.md).
+-- It ends by setting the schema version (PRAGMA user_version), which the API checks when it starts (see README.md).
 
 PRAGMA foreign_keys = ON;
 
@@ -14,7 +14,6 @@ PRAGMA foreign_keys = ON;
 .read Tables/Leagues.sql
 .read Tables/LeaguePhases.sql
 .read Tables/LeagueMembers.sql
-.read Tables/LeagueRules.sql
 .read Tables/RuleVersions.sql
 .read Tables/Invites.sql
 .read Tables/Matches.sql
@@ -27,12 +26,11 @@ PRAGMA foreign_keys = ON;
 .read Tables/PhasePaintPoints.sql
 .read Tables/PointAdjustments.sql
 .read Tables/Notifications.sql
--- Optional audit log:
--- .read Tables/AuditLog.sql
 
 .read Views/vPlayerMatchPoints.sql
 .read Views/vLeagueStandings.sql
-.read Views/vPhaseStandings.sql
 .read Views/vPlayerRecord.sql
 
--- Seed/CreateGrowthPhases.sql is not run here: it needs a :LeagueId parameter (see the file).
+-- The schema version. Raise it with every change to these scripts, in a new Migrations/ script and in
+-- LeagueDbContext.DatabaseVersion (Back/LeagueApi/Data/LeagueDbContext.cs).
+PRAGMA user_version = 1;

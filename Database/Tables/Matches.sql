@@ -63,7 +63,6 @@ CREATE TABLE IF NOT EXISTS Matches (
 );
 
 -- Schedule / results lists
-CREATE INDEX IF NOT EXISTS IX_Matches_League_Phase_PlayedAt ON Matches (LeagueId, PhaseId, PlayedAt);
 
 -- Matches page: the games of each round
 CREATE INDEX IF NOT EXISTS IX_Matches_League_Phase_Round ON Matches (LeagueId, PhaseId, RoundNumber);

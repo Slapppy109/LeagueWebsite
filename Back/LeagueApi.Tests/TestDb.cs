@@ -26,13 +26,20 @@ public sealed class TestDb : IDisposable
 
     public TestDb(DateTime nowUtc, bool seed = false)
     {
+        var seedFile = Path.Combine(DatabaseFolder, "Seed", "DevTestData.sql");
+        // The seed is git-ignored (it holds the shared test password), so a fresh clone doesn't have it.
+        if (seed) Assert.SkipUnless(File.Exists(seedFile), "Database/Seed/DevTestData.sql isn't here (it's git-ignored).");
         Clock = new TestClock(nowUtc);
         Connection.Open();
+        // 00_run_all.sql as sqlite3 runs it: each ".read" file in turn, and its own statements (the schema version).
+        var own = new System.Text.StringBuilder();
         foreach (var line in File.ReadLines(Path.Combine(DatabaseFolder, "00_run_all.sql")))
         {
             if (line.StartsWith(".read ")) Exec(File.ReadAllText(Path.Combine(DatabaseFolder, line[6..].Trim())));
+            else own.AppendLine(line);
         }
-        if (seed) Exec(File.ReadAllText(Path.Combine(DatabaseFolder, "Seed", "DevTestData.sql")));
+        Exec(own.ToString());
+        if (seed) Exec(File.ReadAllText(seedFile));
     }
 
     public LeagueDbContext NewContext() =>

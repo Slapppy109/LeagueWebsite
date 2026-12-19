@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS Notifications (
     Id                INTEGER NOT NULL CONSTRAINT PK_Notifications PRIMARY KEY AUTOINCREMENT,
     RecipientPlayerId INTEGER NOT NULL,
     LeagueId          INTEGER NOT NULL,
-    Type              TEXT    NOT NULL,   -- MatchConfirmationRequested, MatchConfirmed, MatchDisputed, MatchNoShowReported, BeforePhotoRequested, LeagueInviteReceived, InviteAccepted, InviteDeclined, PaintPointsAwarded, PointsAdjusted, PhaseActivated, RosterUnlocked ...
+    Type              TEXT    NOT NULL,   -- every type is listed in Back/LeagueApi/Domain/NotificationTypes.cs
     Message           TEXT    NOT NULL,
     MatchId           INTEGER NULL,
     PhaseId           INTEGER NULL,

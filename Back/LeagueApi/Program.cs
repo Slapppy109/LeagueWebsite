@@ -149,9 +149,12 @@ app.UseRateLimiter();
 
 app.MapControllers();
 
-// Admin role + first-run admin invite (see Auth/FirstRunSetup.cs).
+// The database must have the schema this API was built for; then the admin role + first-run admin invite (see
+// Auth/FirstRunSetup.cs).
 await using (var scope = app.Services.CreateAsyncScope())
 {
+    if (await scope.ServiceProvider.GetRequiredService<LeagueDbContext>().SchemaProblemAsync() is string problem)
+        throw new InvalidOperationException(problem);
     var registerPageUrl = app.Configuration["Site:RegisterPageUrl"] ?? "http://localhost:5173/register";
     await FirstRunSetup.RunAsync(scope.ServiceProvider, registerPageUrl);
 }

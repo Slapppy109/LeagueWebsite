@@ -4,8 +4,8 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace LeagueApi.Data.Configurations;
 
-// The SQL views the API reads, mapped as read-only keyless entities (vPlayerMatchPoints and vPhaseStandings exist in
-// the database too, but nothing here reads them).
+// The SQL views the API reads, mapped as read-only keyless entities (vw_LeagueStandings is built on
+// vw_PlayerMatchPoints, which the API doesn't read itself).
 
 public class LeagueStandingRowConfiguration : IEntityTypeConfiguration<LeagueStandingRow>
 {

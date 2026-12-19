@@ -149,9 +149,9 @@ under `/api/leagues/{leagueId}/manage`.
 | `GET …/pairings` | the league's pairing plan (`PairingPlan`): every round (counted through the league: round 8 of 16), where Swiss starts (`swissStartRound`, and `defaultSwissStartRound` from the league's `SwissFromPoints`; `changed` when a manager moved it), the first round not started yet, the round-robin rounds drawn ahead (`futureRounds`), and, when Swiss is next, the started round it waits for with its games still open (`Entered` / `NotPlayed` / `Disputed`). Pairing itself happens by itself (see Pairings below) |
 | `PUT …/pairings/plan` | `{ swissStartRound }`: Swiss from this league round (`null`: back to the league setting). Only rounds that haven't started, and not once Swiss is under way; never without phases. Games drawn for rounds that haven't started are taken back and the plan is drawn again at once |
 | `POST …/matches/{matchId}/no-show` | `{ absentPlayerId }`: a manager records a no-show for a game nobody has entered, in a round that has started: the other player wins by the league's no-show score, confirmed at once (no Elo, as for every no-show). Both players get a `MatchNoShowRecorded` notice. If that completes the round, the next Swiss round is paired straight away |
-| `GET …/disputes` | every disputed result not yet settled, oldest first (`ManageDispute`): the round, both players, what was entered (VP and winner, or the no-show report), who entered and who disputed it and when, their reason, mission, battle report, and `holdsUpSwiss` when the next Swiss round waits for it. The who/when/why are stored on the match (migration 011) |
+| `GET …/disputes` | every disputed result not yet settled, oldest first (`ManageDispute`): the round, both players, what was entered (VP and winner, or the no-show report), who entered and who disputed it and when, their reason, mission, battle report, and `holdsUpSwiss` when the next Swiss round waits for it. The who/when/why are stored on the match |
 | `POST …/disputes/{matchId}` | `{ remedy, player1VP, player2VP, absentPlayerId, message }`: settle it. `Keep` (the entered result stands), `Change` (a new score, 0–100 each; league points and Elo from it), `NoShow` (`absentPlayerId`; the other wins by the no-show score, no Elo) or `Void` (cancelled as not played: no points, no Elo). The result is confirmed by the manager and locked; both players get a `MatchDisputeSettled` notice, with the optional `message` (up to 280 characters); the managers' "Result disputed" actions clear. If the next Swiss round was waiting for it, it's paired straight away. Returns the disputes still open |
-| `POST …/rules` | `{ fileName, markdown, notify }`: publish an imported `.md` file (up to 200 KB) as the next rules version (`RuleVersions`, migration 009). With `notify` (default) everyone else in the league gets a `RulesUpdated` notice |
+| `POST …/rules` | `{ fileName, markdown, notify }`: publish an imported `.md` file (up to 200 KB) as the next rules version (`RuleVersions`). With `notify` (default) everyone else in the league gets a `RulesUpdated` notice |
 
 `GET /api/leagues/{leagueId}/rules` (`RulesController`, any signed-in user): the current rules (version, file name,
 Markdown, when and by whom), or 204 when none have been published. The page renders the Markdown and works out what
@@ -223,7 +223,7 @@ A site invite with no league is made on the Invites page (`POST /api/invites` wi
   form that's its last round's `PlayBy`, sent as `uploadsCloseAt` on the Painting tab, which hides the buttons then.
 - **Pairings** (`Domain/RoundRobin.cs`, `Domain/Swiss.cs`, `Services/MatchPairing.cs`, run every minute by
   `LeagueJobsService`; there's no Pull button). The plan: **round robin** until the first phase whose points
-  limit is at least the league's `SwissFromPoints` (2000 by default, set on Create league; migration 010), then
+  limit is at least the league's `SwissFromPoints` (2000 by default, set on Create league), then
   **Swiss** to the end. A league without phases is Swiss every round. A manager can move where Swiss starts
   (`Leagues.SwissStartRound`, `PUT …/pairings/plan`). Rounds are counted through the whole league in phase order; pairing
   fills the `PhaseRounds` rounds after the last round that has games, skipping finished phases and empty rounds past
@@ -258,8 +258,11 @@ A site invite with no league is made on the Invites page (`POST /api/invites` wi
 ## Database
 - The Identity tables (`AspNetUsers` …) come from `Database/Tables/Identity.sql`, which `00_run_all.sql` runs first.
 - The schema comes from the SQL scripts in `Database` (see `Database/README.md`). EF Core only maps the existing tables and views,
-  so there are **no EF migrations**. Don't call `EnsureCreated()` or `Migrate()`. To change the schema, edit
-  the SQL scripts, then update the matching entity in `Data/Entities` and its configuration in `Data/Configurations`.
+  so there are **no EF migrations**. Don't call `EnsureCreated()` or `Migrate()`. To change the schema, follow
+  "Schema version and changes" in `Database/README.md` (scripts, a migration, `LeagueDbContext.DatabaseVersion`), then
+  update the matching entity in `Data/Entities` and its configuration in `Data/Configurations`.
+- At startup the API checks the database's schema version (`PRAGMA user_version`) against
+  `LeagueDbContext.DatabaseVersion` and stops with a message saying what to run when they differ.
 - Connection string: `ConnectionStrings:League` in `appsettings.json`. A relative path is resolved from the
   project folder, so the default points at `Database/league.db`. On the home server, put an absolute
   path in `appsettings.Production.json` (or the `ConnectionStrings__League` environment variable).
@@ -275,7 +278,7 @@ A site invite with no league is made on the Invites page (`POST /api/invites` wi
 
 ## Layout
 - `Data/LeagueDbContext.cs`: the DbContext (Identity's tables, one `DbSet` per league table the API uses, plus the
-  two views it reads; `LeagueRules`, `AuditLog`, `vw_PlayerMatchPoints` and `vw_PhaseStandings` aren't mapped)
+  two views it reads; `vw_LeagueStandings` is built on `vw_PlayerMatchPoints`, which isn't mapped)
 - `Data/Entities`: one class per table
 - `Data/Enums`: status and role values, stored as text
 - `Data/Views`: read-only classes for the `vw_` views
