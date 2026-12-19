@@ -28,6 +28,5 @@ public class League
 
     public ICollection<LeaguePhase> Phases { get; set; } = new List<LeaguePhase>();
     public ICollection<LeagueMember> Members { get; set; } = new List<LeagueMember>();
-    public ICollection<LeagueRule> Rules { get; set; } = new List<LeagueRule>();
     public ICollection<Match> Matches { get; set; } = new List<Match>();
 }

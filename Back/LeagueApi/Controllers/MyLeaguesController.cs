@@ -6,6 +6,7 @@ using LeagueApi.PlayerPage;
 using LeagueApi.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using LeagueApi.Domain;
 
 namespace LeagueApi.Controllers;
 
@@ -15,7 +16,7 @@ namespace LeagueApi.Controllers;
 public class MyLeaguesController(LeagueDbContext db, CurrentPlayer currentPlayer) : ControllerBase
 {
     /// <summary>Results the player has to confirm or dispute (the red "Result to confirm" dot).</summary>
-    private static readonly string[] ResultTypes = ["MatchConfirmationRequested", "MatchNoShowReported"];
+    private static readonly string[] ResultTypes = [NotificationTypes.MatchConfirmationRequested, NotificationTypes.MatchNoShowReported];
 
     /// <summary>
     /// Active: Active (and Draft) leagues, longest-running first. Archived: Finished leagues, most recently finished first.

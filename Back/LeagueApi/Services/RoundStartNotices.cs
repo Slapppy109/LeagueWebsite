@@ -2,6 +2,7 @@ using LeagueApi.Data;
 using LeagueApi.Data.Entities;
 using LeagueApi.Data.Enums;
 using Microsoft.EntityFrameworkCore;
+using LeagueApi.Domain;
 
 namespace LeagueApi.Services;
 
@@ -18,12 +19,10 @@ namespace LeagueApi.Services;
 /// to start, which the league schedule does in the same run, just before.</item>
 /// <item>Byes aren't announced: a bye has no game to point the notification at.</item>
 /// </list>
-/// Run every minute by BeforePhotoRequestService, after the league schedule.
+/// Run every minute by LeagueJobsService, after the league schedule.
 /// </summary>
 public class RoundStartNotices(LeagueDbContext db)
 {
-    public const string Type = "MatchScheduled";
-
     /// <summary>Announces every game whose round has started and that hasn't been announced. Returns how many were sent.</summary>
     public async Task<int> SyncAsync(CancellationToken ct)
     {
@@ -41,7 +40,7 @@ public class RoundStartNotices(LeagueDbContext db)
 
         var gameIds = games.Select(g => g.Id).ToList();
         var announced = (await db.Notifications
-                .Where(n => n.Type == Type && n.MatchId != null && gameIds.Contains(n.MatchId.Value))
+                .Where(n => n.Type == NotificationTypes.MatchScheduled && n.MatchId != null && gameIds.Contains(n.MatchId.Value))
                 .Select(n => new { MatchId = n.MatchId!.Value, n.RecipientPlayerId })
                 .ToListAsync(ct))
             .Select(n => (n.MatchId, n.RecipientPlayerId))
@@ -57,7 +56,7 @@ public class RoundStartNotices(LeagueDbContext db)
         foreach (var g in games)
         {
             var dates = rounds.GetValueOrDefault((g.PhaseId, g.RoundNumber));
-            if (!HasStarted(dates?.StartsOn, dates?.PlayBy, g.RoundLengthDays, g.CreatedAt, now)) continue;
+            if (!RoundTiming.HasStarted(dates?.StartsOn, dates?.PlayBy, g.RoundLengthDays, g.CreatedAt, now)) continue;
 
             var round = g.UsesPhases ? $"Phase {g.PhaseNumber}, round {g.RoundNumber}" : $"Round {g.RoundNumber}";
             foreach (var (player, opponent) in new[] { (g.Player1Id, g.Player2Id), (g.Player2Id, g.Player1Id) })
@@ -69,7 +68,7 @@ public class RoundStartNotices(LeagueDbContext db)
                     LeagueId = g.LeagueId,
                     MatchId = g.Id,
                     PhaseId = g.PhaseId,
-                    Type = Type,
+                    Type = NotificationTypes.MatchScheduled,
                     Message = $"{round} has started: you play {names.GetValueOrDefault(opponent, "your opponent")}. "
                               + "The play-by date is on the Matches page.",
                     CreatedAt = now,
@@ -80,23 +79,4 @@ public class RoundStartNotices(LeagueDbContext db)
         await db.SaveChangesAsync(ct);
         return sent;
     }
-
-    /// <summary>
-    /// Whether a game's round is under way at <paramref name="nowUtc"/> and not yet past its deadline. A round ends at
-    /// 11:59 PM local time on its last day, so (as in LeagueSchedule) it began roundLengthDays earlier, at midnight.
-    /// Without a length, its start date counts from midnight UTC; a round with no dates starts when its game is drawn.
-    /// </summary>
-    public static bool HasStarted(DateOnly? startsOn, DateTime? playBy, int? roundLengthDays, DateTime createdAt, DateTime nowUtc)
-    {
-        if (playBy is DateTime end && nowUtc > end) return false;
-        return nowUtc >= StartOf(startsOn, playBy, roundLengthDays, createdAt);
-    }
-
-    /// <summary>When a round begins (UTC), by the rules above; <paramref name="createdAt"/> for a round with no dates.</summary>
-    public static DateTime StartOf(DateOnly? startsOn, DateTime? playBy, int? roundLengthDays, DateTime createdAt) =>
-        // shortcut: without a round length the start is midnight UTC (up to a day off local midnight); leagues made
-        // with the Create league form all have one.
-        playBy is DateTime deadline && roundLengthDays is int days ? deadline.AddDays(-days).AddMinutes(1)
-            : startsOn is DateOnly day ? day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
-            : createdAt;
 }

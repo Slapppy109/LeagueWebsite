@@ -29,9 +29,9 @@ namespace LeagueApi.Services;
 /// skipping empty rounds whose deadline has passed. Games drawn ahead stay hidden on the Matches page, and reach the
 /// bell (RoundStartNotices), when their round comes up.</item>
 /// </list>
-/// SyncAsync runs every minute (BeforePhotoRequestService). Callers of SetPlanAsync check the signed-in manager.
+/// SyncAsync runs every minute (LeagueJobsService). Callers of SetPlanAsync check the signed-in manager.
 /// </summary>
-public class MatchPairing(LeagueDbContext db, MatchWorkflow workflow, ILogger<MatchPairing> logger)
+public class MatchPairing(LeagueDbContext db, MatchWorkflow workflow, ILogger<MatchPairing> logger, TimeProvider clock)
 {
     /// <summary>One round of a league: where it sits and when it must be played by.</summary>
     public sealed record Slot(int PhaseId, int PhaseNumber, int RoundNumber, PhaseStatus PhaseStatus, DateOnly? StartsOn, DateTime? PlayBy)
@@ -59,7 +59,7 @@ public class MatchPairing(LeagueDbContext db, MatchWorkflow workflow, ILogger<Ma
         List<Slot> Rounds, List<Slot> Open, int SwissStart, int DefaultSwissStart, DateTime Now)
     {
         public IEnumerable<GameRow> GamesIn(Slot s) => Games.Where(g => g.PhaseId == s.PhaseId && g.RoundNumber == s.RoundNumber);
-        public bool Started(Slot s) => Now >= RoundStartNotices.StartOf(s.StartsOn, s.PlayBy, League.RoundLengthDays,
+        public bool Started(Slot s) => Now >= RoundTiming.StartOf(s.StartsOn, s.PlayBy, League.RoundLengthDays,
             GamesIn(s).Select(g => (DateTime?)g.CreatedAt).Min() ?? DateTime.MinValue);
     }
 
@@ -253,7 +253,7 @@ public class MatchPairing(LeagueDbContext db, MatchWorkflow workflow, ILogger<Ma
             {
                 db.Notifications.Add(new Notification
                 {
-                    RecipientPlayerId = player, LeagueId = m.LeagueId, PhaseId = m.PhaseId, MatchId = m.Id, Type = NotPlayedType,
+                    RecipientPlayerId = player, LeagueId = m.LeagueId, PhaseId = m.PhaseId, MatchId = m.Id, Type = NotificationTypes.MatchNotPlayed,
                     Message = $"Your game against {names.GetValueOrDefault(opponent, "your opponent")} wasn't entered by the end of the round, so it was closed as not played: no league points and no Elo.",
                     CreatedAt = s.Now
                 });
@@ -263,7 +263,6 @@ public class MatchPairing(LeagueDbContext db, MatchWorkflow workflow, ILogger<Ma
         return closed + matches.Count;
     }
 
-    public const string NotPlayedType = "MatchNotPlayed";
     public const string NotPlayedNote = "Not played by the end of the round.";
 
     // ---------------- Helpers ----------------
@@ -288,7 +287,7 @@ public class MatchPairing(LeagueDbContext db, MatchWorkflow workflow, ILogger<Ma
         var games = all.Where(g => g.Status != MatchStatus.Cancelled).ToList();
         var withGames = games.Select(m => (m.PhaseId, m.RoundNumber)).ToHashSet();
         var rounds = LeagueRounds(phases, dated, withGames);
-        var now = DateTime.UtcNow;
+        var now = clock.GetUtcNow().UtcDateTime;
         return new State(league, members, games, all.Where(g => g.Status == MatchStatus.Cancelled).ToList(), rounds,
             OpenSlots(rounds, withGames, now),
             SwissStart(league.UsesPhases, league.SwissFromPoints, league.SwissStartRound, rounds),

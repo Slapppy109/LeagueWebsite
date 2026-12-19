@@ -1,13 +1,14 @@
 using LeagueApi.Data;
 using LeagueApi.Data.Enums;
 using Microsoft.EntityFrameworkCore;
+using LeagueApi.Domain;
 
 namespace LeagueApi.Services;
 
 /// <summary>
 /// Keeps leagues made with the Create league form in step with their rounds: Draft until the first round starts,
 /// then Active with each phase Active from its first round to its last round's "play by" deadline (the next phase
-/// starts straight after), then Finished once the last deadline has passed. Run by BeforePhotoRequestService.
+/// starts straight after), then Finished once the last deadline has passed. Run by LeagueJobsService.
 /// Leagues without RoundLengthDays (older ones, set up with SQL) or with a phase that has no rounds are left alone.
 /// </summary>
 public class LeagueSchedule(LeagueDbContext db)
@@ -81,9 +82,8 @@ public class LeagueSchedule(LeagueDbContext db)
     /// </summary>
     public static int CurrentPhase(IReadOnlyList<(DateTime FirstDeadline, DateTime LastDeadline)> phases, int roundLengthDays, DateTime now)
     {
-        // The first round ends at 11:59 PM local time on its last day, so it began roundLengthDays earlier, at midnight.
         // shortcut: a clock change during the first round puts the start an hour off; store the league's time zone if that matters.
-        var start = phases[0].FirstDeadline.AddDays(-roundLengthDays).AddMinutes(1);
+        var start = RoundTiming.FirstMinute(phases[0].FirstDeadline, roundLengthDays);
         if (now < start) return -1;
         for (var i = 0; i < phases.Count; i++)
         {

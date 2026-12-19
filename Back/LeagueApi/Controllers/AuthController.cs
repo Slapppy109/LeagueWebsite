@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using LeagueApi.Domain;
 
 namespace LeagueApi.Controllers;
 
@@ -99,7 +100,7 @@ public class AuthController(
         if (invite.LeagueId is int joinedLeagueId)
         {
             await pairing.RedrawForNewMemberAsync(joinedLeagueId, cancellationToken);
-            await leagueInvites.NotifyCreatorAsync(invite, LeagueInvites.AcceptedType,
+            await leagueInvites.NotifyCreatorAsync(invite, NotificationTypes.InviteAccepted,
                 $"{player.DisplayName} signed up and joined {await leagueInvites.LeagueNameAsync(joinedLeagueId, cancellationToken)} with your invite.",
                 cancellationToken);
         }
@@ -125,7 +126,7 @@ public class AuthController(
             return Problem(
                 statusCode: StatusCodes.Status401Unauthorized,
                 type: "locked-out",
-                title: "Too many failed sign-in attempts. Try again in 15 minutes.");
+                detail: "Too many failed sign-in attempts. Try again in 15 minutes.");
         }
         if (!result.Succeeded)
         {
@@ -205,7 +206,7 @@ public class AuthController(
 
         if (me is null)
         {
-            return Problem(statusCode: StatusCodes.Status403Forbidden, title: "This account has no player profile.");
+            return Problem(statusCode: StatusCodes.Status403Forbidden, detail: "This account has no player profile.");
         }
         return me;
     }
@@ -230,8 +231,8 @@ public class AuthController(
 
     private ActionResult InvalidResetLink() =>
         Problem(statusCode: StatusCodes.Status400BadRequest, type: "invalid-reset-link",
-            title: "This reset link has expired, was already used, or isn't valid. Ask a site admin for a new one.");
+            detail: "This reset link has expired, was already used, or isn't valid. Ask a site admin for a new one.");
 
     private ActionResult WrongEmailOrPassword() =>
-        Problem(statusCode: StatusCodes.Status401Unauthorized, title: "That email and password don't match. Check them and try again.");
+        Problem(statusCode: StatusCodes.Status401Unauthorized, detail: "That email and password don't match. Check them and try again.");
 }

@@ -7,6 +7,7 @@ using LeagueApi.Data.Enums;
 using LeagueApi.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using LeagueApi.Domain;
 
 namespace LeagueApi.Controllers;
 
@@ -18,10 +19,6 @@ namespace LeagueApi.Controllers;
 [Route("api/leagues/{leagueId:int}/manage")]
 public class ManageController(LeagueDbContext db, CurrentPlayer currentPlayer, MatchPairing pairing, MatchWorkflow workflow) : ControllerBase
 {
-    public const string PaintPointsAwardedType = "PaintPointsAwarded";
-    public const string PointsAdjustedType = "PointsAdjusted";
-    public const string RulesUpdatedType = "RulesUpdated";
-
     private bool IsAdmin => User.IsInRole(Roles.Admin);
 
     // ---------------- Paint points ----------------
@@ -98,7 +95,7 @@ public class ManageController(LeagueDbContext db, CurrentPlayer currentPlayer, M
 
         if (before != request.Points)
         {
-            Notify(playerId, leagueId, PaintPointsAwardedType, now, phase.Id, before is null
+            Notify(playerId, leagueId, NotificationTypes.PaintPointsAwarded, now, phase.Id, before is null
                 ? $"You were awarded {Plural(request.Points, "paint point", "paint points")} for {phase.Name}. Your photo uploads for it are now closed."
                 : $"Your paint points for {phase.Name} are now {request.Points} (were {before}).");
         }
@@ -153,7 +150,7 @@ public class ManageController(LeagueDbContext db, CurrentPlayer currentPlayer, M
         };
         db.PointAdjustments.Add(adjustment);
         var amount = Plural(Math.Abs(request.Points), "league point", "league points");
-        Notify(request.PlayerId, leagueId, PointsAdjustedType, now, phase.Id,
+        Notify(request.PlayerId, leagueId, NotificationTypes.PointsAdjusted, now, phase.Id,
             request.Points < 0 ? $"{amount} deducted: {reason}" : $"{amount} awarded: {reason}");
         await db.SaveChangesAsync(ct);
 
@@ -182,7 +179,7 @@ public class ManageController(LeagueDbContext db, CurrentPlayer currentPlayer, M
         var (_, denied) = await ManagerAsync(leagueId, ct);
         if (denied is not null) return denied;
         var result = await pairing.SetPlanAsync(leagueId, request.SwissStartRound, ct);
-        if (!result.Ok) return Failed(result);
+        if (!result.Ok) return result.ToProblem(this);
         return await PlanAsync(leagueId, ct);
     }
 
@@ -199,7 +196,7 @@ public class ManageController(LeagueDbContext db, CurrentPlayer currentPlayer, M
         if (!await db.Matches.AnyAsync(m => m.Id == matchId && m.LeagueId == leagueId, ct))
             return Problem(detail: "Match not found.", statusCode: StatusCodes.Status404NotFound);
         var result = await workflow.RecordNoShowAsync(matchId, absent, me, ct);
-        if (!result.Ok) return Failed(result);
+        if (!result.Ok) return result.ToProblem(this);
         await pairing.SyncLeagueAsync(leagueId, ct);
         return await PlanAsync(leagueId, ct);
     }
@@ -268,7 +265,7 @@ public class ManageController(LeagueDbContext db, CurrentPlayer currentPlayer, M
         if (!await db.Matches.AnyAsync(m => m.Id == matchId && m.LeagueId == leagueId, ct))
             return Problem(detail: "Match not found.", statusCode: StatusCodes.Status404NotFound);
         var result = await workflow.SettleDisputeAsync(matchId, me, remedy, request.Player1VP, request.Player2VP, request.AbsentPlayerId, request.Message, ct);
-        if (!result.Ok) return Failed(result);
+        if (!result.Ok) return result.ToProblem(this);
         await pairing.SyncLeagueAsync(leagueId, ct);
         return await DisputesAsync(leagueId, ct);
     }
@@ -281,15 +278,8 @@ public class ManageController(LeagueDbContext db, CurrentPlayer currentPlayer, M
             .ToListAsync(ct);
         if (matches.Count == 0) return [];
 
-        var ids = matches.Select(m => m.Id).ToList();
         var playerIds = matches.SelectMany(m => new[] { m.Player1Id, m.Player2Id }).Distinct().ToList();
         var names = await db.Players.AsNoTracking().Where(p => playerIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.DisplayName, ct);
-        // Disputes made before migration 011 kept their date and reason only in the managers' bell message.
-        var notices = (await db.Notifications.AsNoTracking()
-                .Where(n => n.MatchId != null && ids.Contains(n.MatchId.Value) && n.Type == "MatchDisputed")
-                .Select(n => new { MatchId = n.MatchId!.Value, n.CreatedAt, n.Message })
-                .ToListAsync(ct))
-            .GroupBy(n => n.MatchId).ToDictionary(g => g.Key, g => g.MaxBy(n => n.CreatedAt)!);
         var view = await pairing.ViewAsync(leagueId, ct);
         var slots = view?.Rounds.ToDictionary(r => (r.PhaseId, r.RoundNumber)) ?? [];
         var waitingOn = view?.NextSwiss is null ? null : view.WaitingOn;
@@ -297,14 +287,11 @@ public class ManageController(LeagueDbContext db, CurrentPlayer currentPlayer, M
         return matches.Select(m =>
         {
             var slot = slots.GetValueOrDefault((m.PhaseId, m.RoundNumber));
-            var disputer = m.DisputedBy ?? (m.SubmittedBy == m.Player1Id ? m.Player2Id : m.SubmittedBy == m.Player2Id ? m.Player1Id : (int?)null);
-            var notice = notices.GetValueOrDefault(m.Id);
-            var reason = m.DisputeReason ?? (notice?.Message.Split(" Reason: ", 2) is [_, var r] ? r : null);
             string? Name(int? id) => id is int i ? names.GetValueOrDefault(i) ?? "Deleted player" : null;
             return new ManageDispute(m.Id, slot is null ? null : Slot(slot), m.Player1Id, Name(m.Player1Id)!, m.Player2Id, Name(m.Player2Id)!,
                 m.ResultType.ToString(), m.Player1VP, m.Player2VP, m.WinnerId, m.NoShowPlayerId,
-                m.SubmittedBy, Name(m.SubmittedBy), m.SubmittedAt, disputer, Name(disputer), m.DisputedAt ?? notice?.CreatedAt,
-                reason, m.MissionName, m.BattleReportUrl,
+                m.SubmittedBy, Name(m.SubmittedBy), m.SubmittedAt, m.DisputedBy, Name(m.DisputedBy), m.DisputedAt,
+                m.DisputeReason, m.MissionName, m.BattleReportUrl,
                 waitingOn is not null && slot is not null && slot.LeagueRound == waitingOn.LeagueRound);
         }).ToList();
     }
@@ -344,7 +331,7 @@ public class ManageController(LeagueDbContext db, CurrentPlayer currentPlayer, M
                 .Select(m => m.PlayerId).ToListAsync(ct);
             foreach (var player in players)
             {
-                Notify(player, leagueId, RulesUpdatedType, now, null, $"The rules for {leagueName} have changed (version {version}).");
+                Notify(player, leagueId, NotificationTypes.RulesUpdated, now, null, $"The rules for {leagueName} have changed (version {version}).");
             }
         }
         // Two publishes at the same moment: the second fails on UQ_RuleVersions_League_Version rather than reusing the number.
@@ -361,7 +348,7 @@ public class ManageController(LeagueDbContext db, CurrentPlayer currentPlayer, M
         var me = await currentPlayer.GetIdAsync(User, ct);
         if (me is null) return (0, Forbid());
         if (!await db.Leagues.AnyAsync(l => l.Id == leagueId, ct)) return (0, NotFound());
-        var manages = IsAdmin || await db.LeagueMembers.AnyAsync(m => m.LeagueId == leagueId && m.PlayerId == me && m.Role == MemberRole.Manager, ct);
+        var manages = await LeagueManagers.ManagesAsync(db, me.Value, IsAdmin, leagueId, ct);
         return manages ? (me.Value, null) : (0, Problem(detail: "Only this league's managers can do that.", statusCode: StatusCodes.Status403Forbidden));
     }
 
@@ -379,8 +366,6 @@ public class ManageController(LeagueDbContext db, CurrentPlayer currentPlayer, M
         new(playerId, name, s?.BeforePhotoId, s?.AfterPhotoId, award?.PointsAwarded, award?.ConfirmedAt);
 
     private ObjectResult NoPainting() => Problem(detail: "This league has no painting.", statusCode: StatusCodes.Status409Conflict);
-
-    private ObjectResult Failed(StepResult result) => Problem(detail: result.Error, statusCode: result.StatusCode);
 
     private static string Plural(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
 }

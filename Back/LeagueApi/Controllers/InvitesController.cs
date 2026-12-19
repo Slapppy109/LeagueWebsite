@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using LeagueApi.Domain;
 
 namespace LeagueApi.Controllers;
 
@@ -33,27 +34,16 @@ public class InvitesController(
     [HttpGet("options")]
     public async Task<ActionResult<InviteOptions>> GetOptions(CancellationToken cancellationToken)
     {
-        List<InviteLeagueOption> leagues;
-        if (IsAdmin)
+        var leagues = db.Leagues.AsNoTracking();
+        if (!IsAdmin)
         {
-            leagues = await db.Leagues
-                .AsNoTracking()
-                .OrderBy(l => l.Name)
-                .Select(l => new InviteLeagueOption(l.Id, l.Name, l.Status))
-                .ToListAsync(cancellationToken);
+            var managed = await ManagedLeagueIdsAsync(cancellationToken);
+            leagues = leagues.Where(l => managed.Contains(l.Id));
         }
-        else
-        {
-            var userId = userManager.GetUserId(User)!;
-            leagues = await db.LeagueMembers
-                .AsNoTracking()
-                .Where(m => m.Player.UserId == userId && m.Role == MemberRole.Manager)
-                .OrderBy(m => m.League.Name)
-                .Select(m => new InviteLeagueOption(m.LeagueId, m.League.Name, m.League.Status))
-                .ToListAsync(cancellationToken);
-        }
-
-        return new InviteOptions(IsAdmin, leagues);
+        return new InviteOptions(IsAdmin, await leagues
+            .OrderBy(l => l.Name)
+            .Select(l => new InviteLeagueOption(l.Id, l.Name, l.Status))
+            .ToListAsync(cancellationToken));
     }
 
     [HttpPost]
@@ -70,14 +60,14 @@ public class InvitesController(
         {
             if (request.LeagueId is not int lid)
             {
-                return Problem(statusCode: StatusCodes.Status400BadRequest, title: "Pick a league to invite the player to.");
+                return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "Pick a league to invite the player to.");
             }
             var candidates = await CandidatesAsync(lid, cancellationToken);
             var candidate = candidates.FirstOrDefault(c => c.PlayerId == invitedId);
             if (candidate is null)
             {
                 return Problem(statusCode: StatusCodes.Status409Conflict,
-                    title: "That player can't be invited: they're already in the league, already have a waiting invite, or don't share a league with you.");
+                    detail: "That player can't be invited: they're already in the league, already have a waiting invite, or don't share a league with you.");
             }
             invitedName = candidate.DisplayName;
         }
@@ -121,7 +111,7 @@ public class InvitesController(
         if (!IsAdmin)
         {
             // Invites with no league (leagueId=0) are admins' only, like creating them.
-            var managed = await GetManagedLeagueIdsAsync(cancellationToken);
+            var managed = await ManagedLeagueIdsAsync(cancellationToken);
             if (managed.Count == 0 || leagueId == 0 || (leagueId is int id && !managed.Contains(id)))
             {
                 return Forbid();
@@ -200,7 +190,7 @@ public class InvitesController(
         }
         if (invite!.UsedAt is not null)
         {
-            return Problem(statusCode: StatusCodes.Status409Conflict, title: "This invite has already been used.");
+            return Problem(statusCode: StatusCodes.Status409Conflict, detail: "This invite has already been used.");
         }
         if (invite.RevokedAt is not null || invite.DeclinedAt is not null)
         {
@@ -214,7 +204,7 @@ public class InvitesController(
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now), cancellationToken);
         await leagueInvites.ResolveAsync(id, now, cancellationToken); // a direct invite leaves the player's bell
         return changed == 0 && await db.Invites.AnyAsync(i => i.Id == id && i.UsedAt != null, cancellationToken)
-            ? Problem(statusCode: StatusCodes.Status409Conflict, title: "This invite has already been used.")
+            ? Problem(statusCode: StatusCodes.Status409Conflict, detail: "This invite has already been used.")
             : NoContent();
     }
 
@@ -232,19 +222,19 @@ public class InvitesController(
         }
         if (old!.UsedAt is not null)
         {
-            return Problem(statusCode: StatusCodes.Status409Conflict, title: "This invite has already been used.");
+            return Problem(statusCode: StatusCodes.Status409Conflict, detail: "This invite has already been used.");
         }
         if (old.ReplacedByInviteId is not null)
         {
-            return Problem(statusCode: StatusCodes.Status409Conflict, title: "This invite has already been replaced by a newer link.");
+            return Problem(statusCode: StatusCodes.Status409Conflict, detail: "This invite has already been replaced by a newer link.");
         }
         if (old.InvitedPlayerId is not null)
         {
-            return Problem(statusCode: StatusCodes.Status409Conflict, title: "This invite was sent to a player, not as a link. Send them a new invite instead.");
+            return Problem(statusCode: StatusCodes.Status409Conflict, detail: "This invite was sent to a player, not as a link. Send them a new invite instead.");
         }
         if (old.CreatedByUserId == InviteCodes.SystemCreator)
         {
-            return Problem(statusCode: StatusCodes.Status409Conflict, title: "The first-run invite can't be replaced.");
+            return Problem(statusCode: StatusCodes.Status409Conflict, detail: "The first-run invite can't be replaced.");
         }
         // Inviting to that league must still be allowed (e.g. the user is still its manager).
         denied = await CheckCanInviteAsync(old.LeagueId, cancellationToken);
@@ -267,7 +257,7 @@ public class InvitesController(
                 .SetProperty(i => i.ReplacedByInviteId, invite.Id), cancellationToken);
         if (changed == 0)
         {
-            return Problem(statusCode: StatusCodes.Status409Conflict, title: "This invite was used or replaced just now.");
+            return Problem(statusCode: StatusCodes.Status409Conflict, detail: "This invite was used or replaced just now.");
         }
         await transaction.CommitAsync(cancellationToken);
 
@@ -344,7 +334,7 @@ public class InvitesController(
         if (invite is null || invite.InvitedPlayerId is not null
             || LeagueInvites.StatusOf(invite, DateTime.UtcNow) != InviteStatus.Pending)
         {
-            return Problem(statusCode: StatusCodes.Status400BadRequest, title: "This invite code is invalid, already used, revoked or expired.");
+            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "This invite code is invalid, already used, revoked or expired.");
         }
         return await JoinFromInviteAsync(invite, me.Value, cancellationToken);
     }
@@ -398,11 +388,11 @@ public class InvitesController(
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.DeclinedAt, now), cancellationToken);
         if (changed == 0)
         {
-            return Problem(statusCode: StatusCodes.Status409Conflict, title: "This invite was answered or cancelled just now.");
+            return Problem(statusCode: StatusCodes.Status409Conflict, detail: "This invite was answered or cancelled just now.");
         }
         await leagueInvites.ResolveAsync(id, now, cancellationToken);
         var name = await db.Players.Where(p => p.Id == invite!.InvitedPlayerId).Select(p => p.DisplayName).SingleAsync(cancellationToken);
-        await leagueInvites.NotifyCreatorAsync(invite!, LeagueInvites.DeclinedType,
+        await leagueInvites.NotifyCreatorAsync(invite!, NotificationTypes.InviteDeclined,
             $"{name} declined your invite to {await leagueInvites.LeagueNameAsync(invite!.LeagueId!.Value, cancellationToken)}.", cancellationToken);
         return NoContent();
     }
@@ -415,13 +405,13 @@ public class InvitesController(
             .SingleOrDefaultAsync(i => i.Id == id && i.InvitedPlayerId == me, cancellationToken);
         if (invite is null)
         {
-            return (null, Problem(statusCode: StatusCodes.Status404NotFound, title: "Invite not found."));
+            return (null, Problem(statusCode: StatusCodes.Status404NotFound, detail: "Invite not found."));
         }
         var status = LeagueInvites.StatusOf(invite, DateTime.UtcNow);
         if (status != InviteStatus.Pending)
         {
             await leagueInvites.ResolveAsync(id, DateTime.UtcNow, cancellationToken);
-            return (null, Problem(statusCode: StatusCodes.Status409Conflict, title: status switch
+            return (null, Problem(statusCode: StatusCodes.Status409Conflict, detail: status switch
             {
                 InviteStatus.Expired => "This invite has expired. Ask the league manager for a new one.",
                 InviteStatus.Revoked => "The league manager cancelled this invite.",
@@ -436,7 +426,7 @@ public class InvitesController(
         if (invite.LeagueId is not int leagueId)
         {
             return Problem(statusCode: StatusCodes.Status409Conflict,
-                title: "This invite is for creating a new account and doesn't join a league.");
+                detail: "This invite is for creating a new account and doesn't join a league.");
         }
         if (await db.LeagueMembers.AnyAsync(m => m.LeagueId == leagueId && m.PlayerId == playerId, cancellationToken))
         {
@@ -445,14 +435,14 @@ public class InvitesController(
                 await leagueInvites.ResolveAsync(invite.Id, DateTime.UtcNow, cancellationToken);
             }
             return Problem(statusCode: StatusCodes.Status409Conflict, type: "already-member",
-                title: "You're already in this league, so the invite wasn't used.");
+                detail: "You're already in this league, so the invite wasn't used.");
         }
 
         var userId = userManager.GetUserId(User)!;
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         if (!await leagueInvites.JoinAsync(invite, playerId, userId, cancellationToken))
         {
-            return Problem(statusCode: StatusCodes.Status409Conflict, title: "This invite was used or cancelled just now.");
+            return Problem(statusCode: StatusCodes.Status409Conflict, detail: "This invite was used or cancelled just now.");
         }
         await transaction.CommitAsync(cancellationToken);
         await pairing.RedrawForNewMemberAsync(leagueId, cancellationToken);
@@ -516,9 +506,9 @@ public class InvitesController(
         {
             if (!await db.Leagues.AnyAsync(l => l.Id == id, cancellationToken))
             {
-                return Problem(statusCode: StatusCodes.Status404NotFound, title: "League not found.");
+                return Problem(statusCode: StatusCodes.Status404NotFound, detail: "League not found.");
             }
-            if (!IsAdmin && !(await GetManagedLeagueIdsAsync(cancellationToken)).Contains(id))
+            if (!IsAdmin && !(await ManagedLeagueIdsAsync(cancellationToken)).Contains(id))
             {
                 return Forbid();
             }
@@ -533,19 +523,16 @@ public class InvitesController(
         var invite = await db.Invites.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id, cancellationToken);
         if (invite is null)
         {
-            return (null, Problem(statusCode: StatusCodes.Status404NotFound, title: "Invite not found."));
+            return (null, Problem(statusCode: StatusCodes.Status404NotFound, detail: "Invite not found."));
         }
         var allowed = IsAdmin
-            || (invite.LeagueId is int leagueId && (await GetManagedLeagueIdsAsync(cancellationToken)).Contains(leagueId));
+            || (invite.LeagueId is int leagueId && (await ManagedLeagueIdsAsync(cancellationToken)).Contains(leagueId));
         return allowed ? (invite, null) : (null, Forbid());
     }
 
-    private Task<List<int>> GetManagedLeagueIdsAsync(CancellationToken cancellationToken)
-    {
-        var userId = userManager.GetUserId(User)!;
-        return db.LeagueMembers
-            .Where(m => m.Player.UserId == userId && m.Role == MemberRole.Manager)
-            .Select(m => m.LeagueId)
-            .ToListAsync(cancellationToken);
-    }
+    /// <summary>The leagues the signed-in player manages by league role (admins manage every league on top).</summary>
+    private async Task<List<int>> ManagedLeagueIdsAsync(CancellationToken cancellationToken) =>
+        await currentPlayer.GetIdAsync(User, cancellationToken) is int me
+            ? await LeagueManagers.LeagueIds(db, me).ToListAsync(cancellationToken)
+            : [];
 }

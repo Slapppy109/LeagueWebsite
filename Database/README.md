@@ -80,7 +80,12 @@ that round is shown as having a bye. A round with no `PhaseRounds` row still wor
 - **Text lengths aren't enforced** by SQLite, so the API validates them.
 - **Text comparison is case-sensitive.** Invite code hashes are stored as lowercase hex.
 - **`league.db` holds password hashes**, so it is git-ignored (see `.gitignore` here). Back it up, but don't commit it.
-- `AuditLog` is optional (commented out in `00_run_all.sql`).
+- `AuditLog` is optional (commented out in `00_run_all.sql`), and the API doesn't use it. Neither does it read
+  `LeagueRules` (replaced by `RuleVersions`), `vw_PlayerMatchPoints` or `vw_PhaseStandings`.
+- **A new table needs its deletes.** There are no cascading deletes, so a table that points at a league (directly or
+  through its phases, matches or invites) needs a step in `Back/LeagueApi/Services/LeagueDeletion.cs` (the test
+  `LeagueDeletionTests` fails until it has one). If it holds a player's own data, also look at
+  `AdminController.DeletePlayer`.
 - **Painting starts with a before photo.** The database refuses an after photo without a before photo
   (`PaintSubmissions`), and allows one open before-photo request per player per phase (`Notifications`).
 - Rules that live in the API rather than the database: when a roster can be edited, Elo calculation and replay,

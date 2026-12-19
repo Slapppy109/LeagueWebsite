@@ -4,21 +4,12 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace LeagueApi.Data.Configurations;
 
-// The four SQL views, mapped as read-only keyless entities.
-
-public class PlayerMatchPointsRowConfiguration : IEntityTypeConfiguration<PlayerMatchPointsRow>
-{
-    public void Configure(EntityTypeBuilder<PlayerMatchPointsRow> e) => e.HasNoKey().ToView("vw_PlayerMatchPoints");
-}
+// The SQL views the API reads, mapped as read-only keyless entities (vPlayerMatchPoints and vPhaseStandings exist in
+// the database too, but nothing here reads them).
 
 public class LeagueStandingRowConfiguration : IEntityTypeConfiguration<LeagueStandingRow>
 {
     public void Configure(EntityTypeBuilder<LeagueStandingRow> e) => e.HasNoKey().ToView("vw_LeagueStandings");
-}
-
-public class PhaseStandingRowConfiguration : IEntityTypeConfiguration<PhaseStandingRow>
-{
-    public void Configure(EntityTypeBuilder<PhaseStandingRow> e) => e.HasNoKey().ToView("vw_PhaseStandings");
 }
 
 public class PlayerRecordRowConfiguration : IEntityTypeConfiguration<PlayerRecordRow>

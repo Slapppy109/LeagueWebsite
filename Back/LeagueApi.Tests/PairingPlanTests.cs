@@ -1,5 +1,6 @@
 using LeagueApi.Data.Entities;
 using LeagueApi.Data.Enums;
+using LeagueApi.Domain;
 using LeagueApi.Services;
 
 namespace LeagueApi.Tests;
@@ -52,7 +53,7 @@ public class PairingPlanTests
     public void A_round_starts_the_day_after_the_one_before_ends()
     {
         // Ends 11:59 PM New York on Dec 22 (04:59 UTC Dec 23); a 14-day round began at midnight New York on Dec 9.
-        var start = RoundStartNotices.StartOf(null, new DateTime(2026, 12, 23, 4, 59, 0, DateTimeKind.Utc), 14, DateTime.MinValue);
+        var start = RoundTiming.StartOf(null, new DateTime(2026, 12, 23, 4, 59, 0, DateTimeKind.Utc), 14, DateTime.MinValue);
         Assert.Equal(new DateTime(2026, 12, 9, 5, 0, 0, DateTimeKind.Utc), start);
     }
 }

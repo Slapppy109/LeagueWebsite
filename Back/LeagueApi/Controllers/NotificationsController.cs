@@ -5,6 +5,7 @@ using LeagueApi.Data.Enums;
 using LeagueApi.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using LeagueApi.Domain;
 
 namespace LeagueApi.Controllers;
 
@@ -21,10 +22,10 @@ namespace LeagueApi.Controllers;
 public class NotificationsController(LeagueDbContext db, CurrentPlayer currentPlayer, LeagueInvites leagueInvites) : ControllerBase
 {
     /// <summary>Types the player answers by confirming or disputing the match.</summary>
-    private static readonly HashSet<string> MatchAnswerTypes = ["MatchConfirmationRequested", "MatchNoShowReported"];
+    private static readonly HashSet<string> MatchAnswerTypes = [NotificationTypes.MatchConfirmationRequested, NotificationTypes.MatchNoShowReported];
 
     /// <summary>Action types the player may decline. Match confirmations can't be ignored (the opponent is waiting).</summary>
-    private static readonly HashSet<string> IgnorableTypes = [BeforePhotoRequests.Type];
+    private static readonly HashSet<string> IgnorableTypes = [NotificationTypes.BeforePhotoRequested];
 
     [HttpGet]
     public async Task<ActionResult<NotificationList>> List(CancellationToken ct)
@@ -48,7 +49,7 @@ public class NotificationsController(LeagueDbContext db, CurrentPlayer currentPl
                 var match = n.MatchId is int id ? matches.GetValueOrDefault(id) : null;
                 var answerable = n.ActionRequired && MatchAnswerTypes.Contains(n.Type) && match is not null
                                  && match.ConfirmedAt is null && match.Status != MatchStatus.Disputed && match.SubmittedBy != me;
-                var autoConfirmsAt = n.Type == "MatchNoShowReported" && match?.SubmittedAt is DateTime submitted
+                var autoConfirmsAt = n.Type == NotificationTypes.MatchNoShowReported && match?.SubmittedAt is DateTime submitted
                     ? submitted + MatchWorkflow.NoShowAutoConfirmAfter
                     : (DateTime?)null;
                 return new NotificationItem(
@@ -56,10 +57,10 @@ public class NotificationsController(LeagueDbContext db, CurrentPlayer currentPl
                     n.LeagueId, leagues.GetValueOrDefault(n.LeagueId, ""), n.MatchId, n.PhaseId,
                     n.CreatedAt, autoConfirmsAt,
                     CanConfirm: answerable, CanDispute: answerable,
-                    UploadBeforePhoto: n.Type == BeforePhotoRequests.Type && n.ActionRequired,
+                    UploadBeforePhoto: n.Type == NotificationTypes.BeforePhotoRequested && n.ActionRequired,
                     CanIgnore: IgnorableTypes.Contains(n.Type),
                     InviteId: n.InviteId,
-                    CanAnswerInvite: n.Type == LeagueInvites.ReceivedType && n.ActionRequired);
+                    CanAnswerInvite: n.Type == NotificationTypes.LeagueInviteReceived && n.ActionRequired);
             })
             .ToList();
 
@@ -89,9 +90,9 @@ public class NotificationsController(LeagueDbContext db, CurrentPlayer currentPl
         if (notification is null) return NotFound();
         if (notification.ActionRequired && notification.ResolvedAt is null)
             return Problem(
-                detail: notification.Type == BeforePhotoRequests.Type
+                detail: notification.Type == NotificationTypes.BeforePhotoRequested
                     ? "This one clears when you upload your before photo, or choose Ignore."
-                    : notification.Type == LeagueInvites.ReceivedType
+                    : notification.Type == NotificationTypes.LeagueInviteReceived
                         ? "This one clears when you join the league or decline the invite."
                         : "This one needs an action: confirm or dispute the match.",
                 statusCode: StatusCodes.Status409Conflict);
@@ -134,7 +135,7 @@ public class NotificationsController(LeagueDbContext db, CurrentPlayer currentPl
                         && ((n.ActionRequired && n.ResolvedAt == null) || (!n.ActionRequired && n.ReadAt == null)))
             .ToListAsync(ct);
 
-        var inviteIds = open.Where(n => n.Type == LeagueInvites.ReceivedType && n.InviteId is not null)
+        var inviteIds = open.Where(n => n.Type == NotificationTypes.LeagueInviteReceived && n.InviteId is not null)
             .Select(n => n.InviteId!.Value).ToList();
         if (inviteIds.Count == 0) return open;
 
@@ -147,28 +148,26 @@ public class NotificationsController(LeagueDbContext db, CurrentPlayer currentPl
         {
             await leagueInvites.ResolveAsync(id, now, ct);
         }
-        return open.Where(n => !(n.Type == LeagueInvites.ReceivedType && n.InviteId is int id && closed.Contains(id))).ToList();
+        return open.Where(n => !(n.Type == NotificationTypes.LeagueInviteReceived && n.InviteId is int id && closed.Contains(id))).ToList();
     }
 
     private static string TitleFor(string type) => type switch
     {
-        "MatchConfirmationRequested" => "Confirm your game",
-        "MatchNoShowReported" => "No-show reported",
-        "MatchConfirmed" => "Result confirmed",
-        "MatchDisputed" => "Result disputed",
-        MatchWorkflow.NoShowRecordedType => "No-show recorded",
-        MatchWorkflow.DisputeSettledType => "Dispute settled",
-        MatchPairing.NotPlayedType => "Game not played",
-        BeforePhotoRequests.Type => "Upload your before photo",
-        RoundStartNotices.Type => "New game",
-        LeagueInvites.ReceivedType => "You're invited to a league",
-        LeagueInvites.AcceptedType => "Invite accepted",
-        LeagueInvites.DeclinedType => "Invite declined",
-        ManageController.PaintPointsAwardedType => "Paint points awarded",
-        ManageController.PointsAdjustedType => "Point adjustment",
-        ManageController.RulesUpdatedType => "Rules updated",
-        "PhaseActivated" => "New phase started",
-        "RosterUnlocked" => "Roster unlocked",
+        NotificationTypes.MatchConfirmationRequested => "Confirm your game",
+        NotificationTypes.MatchNoShowReported => "No-show reported",
+        NotificationTypes.MatchConfirmed => "Result confirmed",
+        NotificationTypes.MatchDisputed => "Result disputed",
+        NotificationTypes.MatchNoShowRecorded => "No-show recorded",
+        NotificationTypes.MatchDisputeSettled => "Dispute settled",
+        NotificationTypes.MatchNotPlayed => "Game not played",
+        NotificationTypes.BeforePhotoRequested => "Upload your before photo",
+        NotificationTypes.MatchScheduled => "New game",
+        NotificationTypes.LeagueInviteReceived => "You're invited to a league",
+        NotificationTypes.InviteAccepted => "Invite accepted",
+        NotificationTypes.InviteDeclined => "Invite declined",
+        NotificationTypes.PaintPointsAwarded => "Paint points awarded",
+        NotificationTypes.PointsAdjusted => "Point adjustment",
+        NotificationTypes.RulesUpdated => "Rules updated",
         _ => "Update"
     };
 }

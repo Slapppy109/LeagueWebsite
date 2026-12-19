@@ -44,7 +44,7 @@ public static class PlayerPageBuilder
         var phaseNumbers = d.Phases.ToDictionary(p => p.Id, p => p.PhaseNumber);
         return d.Rounds
             .Where(r => phaseNumbers.ContainsKey(r.PhaseId) && (r.StartsOn is not null || r.PlayBy is not null))
-            .Where(r => now < Services.RoundStartNotices.StartOf(r.StartsOn, r.PlayBy, d.League.RoundLengthDays, DateTime.MaxValue))
+            .Where(r => now < RoundTiming.StartOf(r, d.League.RoundLengthDays, DateTime.MaxValue))
             .OrderBy(r => phaseNumbers[r.PhaseId]).ThenBy(r => r.RoundNumber)
             .Select(r => r.StartsOn)
             .FirstOrDefault();
@@ -170,7 +170,7 @@ public static class PlayerPageBuilder
             .Where(m =>
             {
                 var dates = d.Rounds.FirstOrDefault(r => r.PhaseId == m.PhaseId && r.RoundNumber == m.RoundNumber);
-                return now >= Services.RoundStartNotices.StartOf(dates?.StartsOn, dates?.PlayBy, d.League.RoundLengthDays, m.CreatedAt);
+                return now >= RoundTiming.StartOf(dates, d.League.RoundLengthDays, m.CreatedAt);
             })
             .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)
             .FirstOrDefault();

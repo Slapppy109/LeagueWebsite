@@ -1,9 +1,9 @@
-using LeagueApi.Services;
+using LeagueApi.Domain;
 
 namespace LeagueApi.Tests;
 
 /// <summary>
-/// When a game's round counts as started, for the bell notice. A 14-day round from New York ending 11:59 PM Mon Jan 19:
+/// When a round counts as started (RoundTiming), for the bell notice, the Matches page and entering results. A 14-day round from New York ending 11:59 PM Mon Jan 19:
 /// PlayBy 04:59 UTC Jan 20, so it started at midnight local Tue Jan 6, which is 05:00 UTC.
 /// </summary>
 public class RoundStartNoticesTests
@@ -15,7 +15,7 @@ public class RoundStartNoticesTests
     private static readonly DateTime DrawnLongAgo = new(2026, 12, 17, 8, 0, 0, DateTimeKind.Utc);
 
     private static bool Started(DateTime now, int? roundLengthDays = 14) =>
-        RoundStartNotices.HasStarted(StartsOn, PlayBy, roundLengthDays, DrawnLongAgo, now);
+        RoundTiming.HasStarted(StartsOn, PlayBy, roundLengthDays, DrawnLongAgo, now);
 
     [Fact]
     public void A_drawn_ahead_round_stays_quiet_until_midnight_local_on_its_first_day() =>
@@ -39,7 +39,7 @@ public class RoundStartNoticesTests
     [Fact]
     public void A_round_with_no_dates_starts_when_its_game_is_drawn()
     {
-        Assert.False(RoundStartNotices.HasStarted(null, null, null, DrawnLongAgo, DrawnLongAgo.AddMinutes(-1)));
-        Assert.True(RoundStartNotices.HasStarted(null, null, null, DrawnLongAgo, DrawnLongAgo));
+        Assert.False(RoundTiming.HasStarted(null, null, null, DrawnLongAgo, DrawnLongAgo.AddMinutes(-1)));
+        Assert.True(RoundTiming.HasStarted(null, null, null, DrawnLongAgo, DrawnLongAgo));
     }
 }

@@ -3,13 +3,14 @@ using LeagueApi.Data;
 using LeagueApi.Data.Entities;
 using LeagueApi.Data.Enums;
 using Microsoft.EntityFrameworkCore;
+using LeagueApi.Domain;
 
 namespace LeagueApi.PlayerPage;
 
 /// <summary>
 /// Builds the Matches page: every game in a league, grouped by phase and round.
 /// <list type="bullet">
-/// <item>Only rounds that have started count (RoundStartNotices.StartOf): games drawn ahead of time aren't shown until
+/// <item>Only rounds that have started count (RoundTiming): games drawn ahead of time aren't shown until
 /// their round comes up.</item>
 /// <item>The current round is the earliest started round of the active phase that still has a game without a
 /// confirmed result. Once every game is in, the last round that started stays current until the next one starts.</item>
@@ -75,7 +76,7 @@ public static class LeagueMatchesBuilder
             .Where(g =>
             {
                 var dates = RoundDates(d, g.Key.PhaseId, g.Key.RoundNumber);
-                return now >= Services.RoundStartNotices.StartOf(dates?.StartsOn, dates?.PlayBy, d.League.RoundLengthDays,
+                return now >= RoundTiming.StartOf(dates, d.League.RoundLengthDays,
                     g.Min(m => m.CreatedAt));
             })
             .OrderBy(g => phases[g.Key.PhaseId].PhaseNumber).ThenBy(g => g.Key.RoundNumber)

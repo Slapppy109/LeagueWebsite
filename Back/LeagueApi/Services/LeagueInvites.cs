@@ -4,6 +4,7 @@ using LeagueApi.Data;
 using LeagueApi.Data.Entities;
 using LeagueApi.Data.Enums;
 using Microsoft.EntityFrameworkCore;
+using LeagueApi.Domain;
 
 namespace LeagueApi.Services;
 
@@ -14,10 +15,6 @@ namespace LeagueApi.Services;
 /// </summary>
 public class LeagueInvites(LeagueDbContext db)
 {
-    public const string ReceivedType = "LeagueInviteReceived";
-    public const string AcceptedType = "InviteAccepted";
-    public const string DeclinedType = "InviteDeclined";
-
     public static InviteStatus StatusOf(Invite i, DateTime now) =>
         i.UsedAt is not null ? InviteStatus.Accepted
         : i.DeclinedAt is not null ? InviteStatus.Declined
@@ -45,8 +42,7 @@ public class LeagueInvites(LeagueDbContext db)
         var player = await db.Players.AsNoTracking().Where(p => p.UserId == invite.CreatedByUserId)
             .Select(p => new { p.Id, p.DisplayName }).SingleOrDefaultAsync(ct);
         if (player is null) return ("A league manager", "league manager");
-        var isManager = invite.LeagueId is int leagueId && await db.LeagueMembers.AnyAsync(
-            m => m.LeagueId == leagueId && m.PlayerId == player.Id && m.Role == MemberRole.Manager, ct);
+        var isManager = invite.LeagueId is int leagueId && await LeagueManagers.LeagueIds(db, player.Id).ContainsAsync(leagueId, ct);
         return (player.DisplayName, isManager ? "league manager" : "site admin");
     }
 
@@ -70,7 +66,7 @@ public class LeagueInvites(LeagueDbContext db)
 
         await ResolveAsync(invite.Id, now, ct);
         var name = await db.Players.Where(p => p.Id == playerId).Select(p => p.DisplayName).SingleAsync(ct);
-        await NotifyCreatorAsync(invite, AcceptedType, $"{name} joined {await LeagueNameAsync(leagueId, ct)} with your invite.", ct);
+        await NotifyCreatorAsync(invite, NotificationTypes.InviteAccepted, $"{name} joined {await LeagueNameAsync(leagueId, ct)} with your invite.", ct);
         return true;
     }
 
@@ -82,7 +78,7 @@ public class LeagueInvites(LeagueDbContext db)
         {
             RecipientPlayerId = invite.InvitedPlayerId!.Value,
             LeagueId = invite.LeagueId!.Value,
-            Type = ReceivedType,
+            Type = NotificationTypes.LeagueInviteReceived,
             Message = $"{inviter} invited you to {await LeagueNameAsync(invite.LeagueId.Value, ct)}.",
             InviteId = invite.Id,
             ActionRequired = true,
@@ -108,7 +104,7 @@ public class LeagueInvites(LeagueDbContext db)
     /// <summary>Clears the "you're invited" bell item once the invite is answered, revoked or expired.</summary>
     public Task<int> ResolveAsync(int inviteId, DateTime now, CancellationToken ct) =>
         db.Notifications
-            .Where(n => n.InviteId == inviteId && n.Type == ReceivedType && n.ResolvedAt == null)
+            .Where(n => n.InviteId == inviteId && n.Type == NotificationTypes.LeagueInviteReceived && n.ResolvedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.ResolvedAt, now).SetProperty(n => n.ReadAt, n => n.ReadAt ?? now), ct);
 
     public Task<string> LeagueNameAsync(int leagueId, CancellationToken ct) =>

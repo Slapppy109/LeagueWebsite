@@ -19,7 +19,6 @@ public class LeagueDbContext(DbContextOptions<LeagueDbContext> options) : Identi
     public DbSet<League> Leagues => Set<League>();
     public DbSet<LeaguePhase> LeaguePhases => Set<LeaguePhase>();
     public DbSet<LeagueMember> LeagueMembers => Set<LeagueMember>();
-    public DbSet<LeagueRule> LeagueRules => Set<LeagueRule>();
     /// <summary>Rules imported as Markdown on the Manage page, one row per version (Tables/RuleVersions.sql, migration 009).</summary>
     public DbSet<RuleVersion> RuleVersions => Set<RuleVersion>();
     public DbSet<Invite> Invites => Set<Invite>();
@@ -33,13 +32,9 @@ public class LeagueDbContext(DbContextOptions<LeagueDbContext> options) : Identi
     public DbSet<PhasePaintPoint> PhasePaintPoints => Set<PhasePaintPoint>();
     public DbSet<PointAdjustment> PointAdjustments => Set<PointAdjustment>();
     public DbSet<Notification> Notifications => Set<Notification>();
-    /// <summary>Optional table: only use after running Tables/AuditLog.sql.</summary>
-    public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
 
     // Read-only views
-    public DbSet<PlayerMatchPointsRow> PlayerMatchPoints => Set<PlayerMatchPointsRow>();
     public DbSet<LeagueStandingRow> LeagueStandings => Set<LeagueStandingRow>();
-    public DbSet<PhaseStandingRow> PhaseStandings => Set<PhaseStandingRow>();
     public DbSet<PlayerRecordRow> PlayerRecords => Set<PlayerRecordRow>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)

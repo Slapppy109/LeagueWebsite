@@ -35,6 +35,6 @@ public class MatchesController(MatchWorkflow workflow, CurrentPlayer currentPlay
         var me = await currentPlayer.GetIdAsync(User, ct);
         if (me is null) return Forbid();
         var result = await step(me.Value);
-        return result.Ok ? NoContent() : Problem(detail: result.Error, statusCode: result.StatusCode);
+        return result.Ok ? NoContent() : result.ToProblem(this);
     }
 }

@@ -2,6 +2,7 @@ using LeagueApi.Data;
 using LeagueApi.Data.Entities;
 using LeagueApi.Data.Enums;
 using Microsoft.EntityFrameworkCore;
+using LeagueApi.Domain;
 
 namespace LeagueApi.Services;
 
@@ -13,8 +14,6 @@ namespace LeagueApi.Services;
 /// </summary>
 public class BeforePhotoRequests(LeagueDbContext db)
 {
-    public const string Type = "BeforePhotoRequested";
-
     /// <summary>
     /// Makes sure every player in every active phase who has no before photo has been asked for one, and clears
     /// requests that are done (photo uploaded) or out of date (phase no longer active). Safe to run any number of times.
@@ -34,7 +33,7 @@ public class BeforePhotoRequests(LeagueDbContext db)
                 .ToListAsync(ct))
             .Select(s => (s.PhaseId, s.PlayerId))
             .ToHashSet();
-        var requests = await db.Notifications.Where(n => n.Type == Type).ToListAsync(ct);
+        var requests = await db.Notifications.Where(n => n.Type == NotificationTypes.BeforePhotoRequested).ToListAsync(ct);
 
         // Clear requests that are done or no longer apply.
         foreach (var r in requests.Where(r => r.ResolvedAt is null))
@@ -65,7 +64,7 @@ public class BeforePhotoRequests(LeagueDbContext db)
     public async Task ResolveAsync(int playerId, int phaseId, CancellationToken ct)
     {
         var open = await db.Notifications
-            .Where(n => n.Type == Type && n.RecipientPlayerId == playerId && n.PhaseId == phaseId && n.ResolvedAt == null)
+            .Where(n => n.Type == NotificationTypes.BeforePhotoRequested && n.RecipientPlayerId == playerId && n.PhaseId == phaseId && n.ResolvedAt == null)
             .ToListAsync(ct);
         foreach (var n in open) n.ResolvedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
@@ -76,7 +75,7 @@ public class BeforePhotoRequests(LeagueDbContext db)
         RecipientPlayerId = playerId,
         LeagueId = phase.LeagueId,
         PhaseId = phase.Id,
-        Type = Type,
+        Type = NotificationTypes.BeforePhotoRequested,
         Message = $"{phase.Name} ({phase.PointsLimit} pts) has started. Upload a before photo of your army first: "
                   + "you'll need it before you can add your after photo at the end of the phase.",
         ActionRequired = true,

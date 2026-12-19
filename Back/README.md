@@ -19,7 +19,14 @@ ASP.NET Core Web API (.NET 10) for the league site, using EF Core with SQLite.
 `LeagueApi.Tests` (xUnit v3) covers the rules that need no database: Elo (`EloCalculator`), league points
 (`MatchScoring`), when a roster can change (`RosterRules`), battle report links (`Links`), invite codes, the league
 schedule (`LeagueSchedule.CurrentPhase`) and the Player page builder (current round, painting, leagues without phases,
-roster wording), round-robin and Swiss pairings (`RoundRobin`, `Swiss`) and which rounds can still be paired (`MatchPairing`).
+roster wording), round-robin and Swiss pairings (`RoundRobin`, `Swiss`), when a round starts (`RoundTiming`) and which
+rounds can still be paired (`MatchPairing`).
+
+Database tests run the services against a private in-memory SQLite copy of the real schema (`TestDb` builds it from
+`Database/00_run_all.sql`, optionally with `Seed/DevTestData.sql`): entering, disputing and settling results, Elo applied
+once, manager no-shows, closing a round at its deadline and the next Swiss pairing (`WorkflowDatabaseTests`), and
+deleting a league (`LeagueDeletionTests`, which also fails when a table that points at a league has no delete step).
+`MatchWorkflow` and `MatchPairing` read the time from .NET's `TimeProvider`, so a test sets "now" with `TestClock`.
 Run them from `Back`:
 ```
 dotnet test
@@ -125,8 +132,9 @@ Only your own notifications are returned or changed.
   within a minute. Checked every minute with the league schedule. A round starts at midnight local time on its first
   day (its deadline minus the round length); only unplayed games of active leagues, before their deadline, are
   announced, each once per player. Byes aren't announced.
-- League managers get an action item when a result is disputed. It has no buttons and stays until the dispute is
-  settled (there's no endpoint for settling disputes yet).
+- League managers (and site admins) get an action item when a result is disputed. It has no buttons and stays until
+  the dispute is settled on the Manage page's Disputes tab.
+- Every type name lives in `Domain/NotificationTypes.cs`; `NotificationsController.TitleFor` gives each its title.
 
 ### Manage page
 A league's managers and site admins (`ManageController`, checked on every call; anyone else gets 403). Everything is
@@ -141,7 +149,7 @@ under `/api/leagues/{leagueId}/manage`.
 | `GET …/pairings` | the league's pairing plan (`PairingPlan`): every round (counted through the league: round 8 of 16), where Swiss starts (`swissStartRound`, and `defaultSwissStartRound` from the league's `SwissFromPoints`; `changed` when a manager moved it), the first round not started yet, the round-robin rounds drawn ahead (`futureRounds`), and, when Swiss is next, the started round it waits for with its games still open (`Entered` / `NotPlayed` / `Disputed`). Pairing itself happens by itself (see Pairings below) |
 | `PUT …/pairings/plan` | `{ swissStartRound }`: Swiss from this league round (`null`: back to the league setting). Only rounds that haven't started, and not once Swiss is under way; never without phases. Games drawn for rounds that haven't started are taken back and the plan is drawn again at once |
 | `POST …/matches/{matchId}/no-show` | `{ absentPlayerId }`: a manager records a no-show for a game nobody has entered, in a round that has started: the other player wins by the league's no-show score, confirmed at once (no Elo, as for every no-show). Both players get a `MatchNoShowRecorded` notice. If that completes the round, the next Swiss round is paired straight away |
-| `GET …/disputes` | every disputed result not yet settled, oldest first (`ManageDispute`): the round, both players, what was entered (VP and winner, or the no-show report), who entered and who disputed it and when, their reason, mission, battle report, and `holdsUpSwiss` when the next Swiss round waits for it. The who/when/why are stored on the match since migration 011 (older disputes fall back to the bell message) |
+| `GET …/disputes` | every disputed result not yet settled, oldest first (`ManageDispute`): the round, both players, what was entered (VP and winner, or the no-show report), who entered and who disputed it and when, their reason, mission, battle report, and `holdsUpSwiss` when the next Swiss round waits for it. The who/when/why are stored on the match (migration 011) |
 | `POST …/disputes/{matchId}` | `{ remedy, player1VP, player2VP, absentPlayerId, message }`: settle it. `Keep` (the entered result stands), `Change` (a new score, 0–100 each; league points and Elo from it), `NoShow` (`absentPlayerId`; the other wins by the no-show score, no Elo) or `Void` (cancelled as not played: no points, no Elo). The result is confirmed by the manager and locked; both players get a `MatchDisputeSettled` notice, with the optional `message` (up to 280 characters); the managers' "Result disputed" actions clear. If the next Swiss round was waiting for it, it's paired straight away. Returns the disputes still open |
 | `POST …/rules` | `{ fileName, markdown, notify }`: publish an imported `.md` file (up to 200 KB) as the next rules version (`RuleVersions`, migration 009). With `notify` (default) everyone else in the league gets a `RulesUpdated` notice |
 
@@ -203,7 +211,7 @@ A site invite with no league is made on the Invites page (`POST /api/invites` wi
   `myDisposition`). It's `null` for rosters and games from before it was recorded.
 - **No-shows:** the present player gets `NoShowWinnerScore` (80) VP and win league points, the absent player 0 and 0,
   and Elo doesn't change. It confirms itself after 48 hours unless the absent player disputes it
-  (`Services/NoShowAutoConfirmService.cs` checks every 15 minutes).
+  (`Services/LeagueJobsService.cs` checks every 15 minutes).
 - **Elo** (`Domain/EloCalculator.cs`): standard expected score, scaled by the VP margin (a 20-point win = 1×)
   and damped when the favourite wins by a lot. K comes from the phase (5 / 10 / 10 / 20). The constants are at the
   top of the file if you want to tune them.
@@ -214,7 +222,7 @@ A site invite with no league is made on the Invites page (`POST /api/invites` wi
   (default `App_Data/photos`, git-ignored). No uploads once paint points are awarded, or once the phase ends: for a league made with the
   form that's its last round's `PlayBy`, sent as `uploadsCloseAt` on the Painting tab, which hides the buttons then.
 - **Pairings** (`Domain/RoundRobin.cs`, `Domain/Swiss.cs`, `Services/MatchPairing.cs`, run every minute by
-  `BeforePhotoRequestService`; there's no Pull button). The plan: **round robin** until the first phase whose points
+  `LeagueJobsService`; there's no Pull button). The plan: **round robin** until the first phase whose points
   limit is at least the league's `SwissFromPoints` (2000 by default, set on Create league; migration 010), then
   **Swiss** to the end. A league without phases is Swiss every round. A manager can move where Swiss starts
   (`Leagues.SwissStartRound`, `PUT …/pairings/plan`). Rounds are counted through the whole league in phase order; pairing
@@ -266,7 +274,8 @@ A site invite with no league is made on the Invites page (`POST /api/invites` wi
 - Outside Development the sign-in cookie is only sent over https, so signing in over plain http won't stick.
 
 ## Layout
-- `Data/LeagueDbContext.cs`: the DbContext (Identity's tables, one `DbSet` per league table, plus the four views)
+- `Data/LeagueDbContext.cs`: the DbContext (Identity's tables, one `DbSet` per league table the API uses, plus the
+  two views it reads; `LeagueRules`, `AuditLog`, `vw_PlayerMatchPoints` and `vw_PhaseStandings` aren't mapped)
 - `Data/Entities`: one class per table
 - `Data/Enums`: status and role values, stored as text
 - `Data/Views`: read-only classes for the `vw_` views
@@ -274,12 +283,18 @@ A site invite with no league is made on the Invites page (`POST /api/invites` wi
 - `Data/UtcDateTimeConverter.cs`: marks all dates read from SQLite as UTC
 - `Contracts`: request and response shapes shared with the Vue app
 - `Auth`: invite codes, roles, first-run admin invite, rate-limit policy name
-- `Domain`: game rules with no database code (Elo, league points, roster locking, links, round-robin and Swiss pairings)
+- `Domain`: game rules with no database code (Elo, league points, roster locking, links, round-robin and Swiss pairings,
+  when a round starts (`RoundTiming`), notification type names (`NotificationTypes`))
 - `PlayerPage`: loads a league's rows (`PlayerPageData`) and builds the Player page responses (`PlayerPageBuilder`)
-- `Services`: current player, match result workflow, photo storage, no-show auto-confirm, league schedule, invites (joining and invite notifications), match pairing, new-game notices when a round starts
+- `Services`: current player, who manages a league (`LeagueManagers`, with `SiteAdmins`), match result workflow, photo
+  storage, league schedule, invites (joining and invite notifications), match pairing, new-game notices when a round
+  starts, deleting a league (`LeagueDeletion`), and `LeagueJobsService`, the one background job: every minute it runs
+  the league schedule, before-photo requests, pairing and new-game notices, and every 15 minutes the no-show auto-confirm
 - `Controllers`: API endpoints (`/api/health`, `/api/leagues`, `/api/auth`, `/api/invites`, `/api/admin`, players, matches, roster, painting, photos, notifications)
 
 ## Type notes
 - Elo values are `double` (SQLite has no decimal type, and EF can't sort decimals in SQLite).
 - Enums are stored as text (`HasConversion<string>()`) and sent as text in JSON.
+- Errors are ProblemDetails with the message for the user in `detail` (the front end shows it); workflow results
+  become one with `StepResult.ToProblem`.
 - `DateOnly` is used for league and phase start/end dates, and `DateTime` (UTC) for timestamps.

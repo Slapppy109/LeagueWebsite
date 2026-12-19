@@ -110,6 +110,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 // ---------- League services ----------
+builder.Services.AddSingleton(TimeProvider.System);          // the clock; tests swap in their own
 builder.Services.AddScoped<CurrentPlayer>();
 builder.Services.AddScoped<LeagueInvites>();               // invite status, joining from an invite, invite notifications
 builder.Services.AddScoped<MatchWorkflow>();
@@ -118,8 +119,7 @@ builder.Services.AddScoped<BeforePhotoRequests>();
 builder.Services.AddScoped<LeagueSchedule>();                  // starts and finishes leagues and phases on their dates
 builder.Services.AddScoped<MatchPairing>();                    // pairs rounds by the league's plan (round robin, then Swiss), every minute
 builder.Services.AddScoped<RoundStartNotices>();               // tells players about their game when its round starts
-builder.Services.AddHostedService<NoShowAutoConfirmService>(); // confirms undisputed no-shows after 48 hours
-builder.Services.AddHostedService<BeforePhotoRequestService>(); // league schedule, before photos when a phase starts, round-start notices
+builder.Services.AddHostedService<LeagueJobsService>();      // every minute: schedule, before photos, pairing, round-start notices, no-show auto-confirm
 
 // ---------- MVC ----------
 builder.Services.AddControllers()

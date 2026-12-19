@@ -7,7 +7,6 @@ using LeagueApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -159,58 +158,15 @@ public class AdminController(
         return TimeZoneInfo.ConvertTimeToUtc(local, timeZone);
     }
 
-    /// <summary>
-    /// Deletes a league and everything in it: phases, rounds, rules, matches (armies, ratings, photos), point
-    /// adjustments, rosters, paint submissions and points, invites, notifications and memberships. Players keep their
-    /// accounts and other leagues. One transaction; photo files are removed after it commits.
-    /// </summary>
+    /// <summary>Deletes a league and everything in it (LeagueDeletion); photo files are removed after it commits.</summary>
     [HttpDelete("leagues/{id:int}")]
     public async Task<IActionResult> DeleteLeague(int id, CancellationToken ct)
     {
         if (!await db.Leagues.AnyAsync(l => l.Id == id, ct))
         {
-            return Problem(statusCode: StatusCodes.Status404NotFound, title: "League not found.");
+            return Problem(statusCode: StatusCodes.Status404NotFound, detail: "League not found.");
         }
-
-        const string matches = "(SELECT Id FROM Matches WHERE LeagueId = {0})";
-        const string phases = "(SELECT Id FROM LeaguePhases WHERE LeagueId = {0})";
-        var photoIds = await db.Database.SqlQueryRaw<string>(
-                $"SELECT Id AS Value FROM Photos WHERE MatchId IN {matches} " +
-                $"UNION SELECT BeforePhotoId FROM PaintSubmissions WHERE PhaseId IN {phases} AND BeforePhotoId IS NOT NULL " +
-                $"UNION SELECT AfterPhotoId FROM PaintSubmissions WHERE PhaseId IN {phases} AND AfterPhotoId IS NOT NULL", id)
-            .ToListAsync(ct);
-
-        await using (var tx = await db.Database.BeginTransactionAsync(ct))
-        {
-            string[] steps =
-            [
-                $"DELETE FROM Notifications WHERE LeagueId = {{0}} OR MatchId IN {matches} OR PhaseId IN {phases} " +
-                "OR InviteId IN (SELECT Id FROM Invites WHERE LeagueId = {0})",
-                $"DELETE FROM PaintSubmissions WHERE PhaseId IN {phases}",
-                $"DELETE FROM PhasePaintPoints WHERE PhaseId IN {phases}",
-                $"DELETE FROM PhaseRosters WHERE PhaseId IN {phases}",
-                "DELETE FROM RatingHistory WHERE LeagueId = {0}",
-                "DELETE FROM PointAdjustments WHERE LeagueId = {0}",
-                $"DELETE FROM MatchArmies WHERE MatchId IN {matches}",
-                $"DELETE FROM Photos WHERE MatchId IN {matches}",
-                "DELETE FROM Matches WHERE LeagueId = {0}",
-                $"DELETE FROM PhaseRounds WHERE PhaseId IN {phases}",
-                "DELETE FROM LeaguePhases WHERE LeagueId = {0}",
-                "DELETE FROM LeagueRules WHERE LeagueId = {0}",
-                "DELETE FROM RuleVersions WHERE LeagueId = {0}",
-                "UPDATE Invites SET ReplacedByInviteId = NULL WHERE ReplacedByInviteId IN (SELECT Id FROM Invites WHERE LeagueId = {0})",
-                "DELETE FROM Invites WHERE LeagueId = {0}",
-                "DELETE FROM LeagueMembers WHERE LeagueId = {0}",
-                "DELETE FROM Leagues WHERE Id = {0}",
-            ];
-            foreach (var sql in steps)
-            {
-                await db.Database.ExecuteSqlRawAsync(sql, [id], ct);
-            }
-            await DeletePhotoRowsAsync(photoIds, ct);
-            await tx.CommitAsync(ct);
-        }
-        DeletePhotoFiles(photoIds);
+        DeletePhotoFiles(await LeagueDeletion.DeleteAsync(db, id, ct));
         return NoContent();
     }
 
@@ -249,7 +205,7 @@ public class AdminController(
         if (problem is not null) return problem;
         if (player!.Id == await currentPlayer.GetIdAsync(User, ct))
         {
-            return Problem(statusCode: StatusCodes.Status400BadRequest, title: "You can't change your own admin role.");
+            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "You can't change your own admin role.");
         }
 
         var isAdmin = await userManager.IsInRoleAsync(user!, Roles.Admin);
@@ -269,7 +225,7 @@ public class AdminController(
         var member = await db.LeagueMembers.SingleOrDefaultAsync(m => m.LeagueId == leagueId && m.PlayerId == id, ct);
         if (member is null)
         {
-            return Problem(statusCode: StatusCodes.Status404NotFound, title: "They aren't in that league.");
+            return Problem(statusCode: StatusCodes.Status404NotFound, detail: "They aren't in that league.");
         }
         member.Role = request.Role;
         await db.SaveChangesAsync(ct);
@@ -311,7 +267,7 @@ public class AdminController(
         if (problem is not null) return problem;
         if (player!.Id == await currentPlayer.GetIdAsync(User, ct))
         {
-            return Problem(statusCode: StatusCodes.Status400BadRequest, title: "You can't delete your own account.");
+            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "You can't delete your own account.");
         }
 
         // Nobody else can confirm a result that waits on them, and it would lock the opponent's roster for good.
@@ -351,7 +307,7 @@ public class AdminController(
             {
                 await db.Database.ExecuteSqlRawAsync(sql, [id, stamp], ct);
             }
-            await DeletePhotoRowsAsync(paintPhotoIds, ct);
+            await LeagueDeletion.DeletePhotoRowsAsync(db, paintPhotoIds, ct);
 
             player.DisplayName = DeletedName;
             player.AvatarUrl = null;
@@ -399,18 +355,8 @@ public class AdminController(
         var player = await db.Players.SingleOrDefaultAsync(p => p.Id == id && p.DeletedAt == null, ct);
         var user = player is null ? null : await userManager.FindByIdAsync(player.UserId);
         return player is null || user is null
-            ? (null, null, Problem(statusCode: StatusCodes.Status404NotFound, title: "Player not found."))
+            ? (null, null, Problem(statusCode: StatusCodes.Status404NotFound, detail: "Player not found."))
             : (player, user, null);
-    }
-
-    private async Task DeletePhotoRowsAsync(List<string> ids, CancellationToken ct)
-    {
-        foreach (var chunk in ids.Chunk(100))
-        {
-            var names = chunk.Select((_, i) => "@p" + i).ToArray();
-            var parameters = chunk.Select((v, i) => new SqliteParameter("@p" + i, v)).ToArray<object>();
-            await db.Database.ExecuteSqlRawAsync($"DELETE FROM Photos WHERE Id IN ({string.Join(", ", names)})", parameters, ct);
-        }
     }
 
     private void DeletePhotoFiles(IEnumerable<string> ids)

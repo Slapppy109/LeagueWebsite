@@ -63,8 +63,8 @@ public record RecordNoShowRequest(int? AbsentPlayerId);
 /// <summary>
 /// A disputed result on the Disputes tab. Round: where it sits in the league (null for a game outside the dated
 /// rounds). ResultType "Played" (VP as entered, WinnerId null for a draw) or "NoShow" (NoShowPlayerId didn't turn up,
-/// by EnteredBy's report). DisputedAt and Reason are null for disputes made before migration 011. HoldsUpSwiss: the next
-/// Swiss round waits for this game.
+/// by EnteredBy's report). Reason is null when the player gave none. HoldsUpSwiss: the next Swiss round waits for this
+/// game.
 /// </summary>
 public record ManageDispute(int MatchId, PairingSlot? Round, int Player1Id, string Player1Name, int Player2Id, string Player2Name,
     string ResultType, int? Player1VP, int? Player2VP, int? WinnerId, int? NoShowPlayerId,
